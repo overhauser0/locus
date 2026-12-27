@@ -39,14 +39,17 @@ import {
   type SchoolType,
 } from '@locus/shared';
 import { authApi, locusApi } from '@/lib/api';
+import {
+  loadStoredFilters,
+  PREF_ORDER,
+  saveStoredFilters,
+} from '@/lib/filter-storage';
 import type { MapCanvasHandle } from './MapCanvas';
 import CompareModal from './CompareModal';
 import AiResearchModal from './AiResearchModal';
 import { ClassroomModal, CompetitorModal, SchoolNoteModal } from './EntityModals';
 
 const MapCanvas = dynamic(() => import('./MapCanvas'), { ssr: false });
-
-const PREF_ORDER = ['40', '41', '42', '43', '44', '45', '46', '31', '32', '33', '34', '35', '37'];
 
 export default function LocusApp({ onLogout }: { onLogout: () => void }) {
   const mapRef = useRef<MapCanvasHandle | null>(null);
@@ -62,6 +65,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
   const [searchOpen, setSearchOpen] = useState(false);
 
   // Filters
+  const [filtersHydrated, setFiltersHydrated] = useState(false);
   const [visibleClsStatuses, setVisibleClsStatuses] = useState<Set<ClassroomStatus>>(
     () => new Set(['教室', '候補', '閉店']),
   );
@@ -118,6 +122,50 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
   const [toast, setToast] = useState<string | null>(null);
   const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
   const [importStatus, setImportStatus] = useState<string | null>(null);
+
+  // Restore saved filter selections from localStorage on client mount
+  useEffect(() => {
+    const saved = loadStoredFilters();
+    if (saved) {
+      setVisibleClsStatuses(new Set(saved.visibleClsStatuses));
+      setVisibleCompStatuses(new Set(saved.visibleCompStatuses));
+      setVisibleSchoolTypes(new Set(saved.visibleSchoolTypes));
+      setVisibleOwners(new Set(saved.visibleOwners));
+      setVisiblePrefs(new Set(saved.visiblePrefs));
+      setUseClustering(saved.useClustering);
+      setShowCircles(saved.showCircles);
+      setRadiusMeters(saved.radiusMeters);
+      setCircleTargets(new Set(saved.circleTargets));
+    }
+    setFiltersHydrated(true);
+  }, []);
+
+  // Persist filter selections whenever they change after hydration
+  useEffect(() => {
+    if (!filtersHydrated) return;
+    saveStoredFilters({
+      visibleClsStatuses: Array.from(visibleClsStatuses),
+      visibleCompStatuses: Array.from(visibleCompStatuses),
+      visibleSchoolTypes: Array.from(visibleSchoolTypes),
+      visibleOwners: Array.from(visibleOwners),
+      visiblePrefs: Array.from(visiblePrefs),
+      useClustering,
+      showCircles,
+      radiusMeters,
+      circleTargets: Array.from(circleTargets),
+    });
+  }, [
+    filtersHydrated,
+    visibleClsStatuses,
+    visibleCompStatuses,
+    visibleSchoolTypes,
+    visibleOwners,
+    visiblePrefs,
+    useClustering,
+    showCircles,
+    radiusMeters,
+    circleTargets,
+  ]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
