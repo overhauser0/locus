@@ -15,6 +15,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
 
+COPY --from=builder /app/locus/public ./locus/public
 COPY --from=builder /app/locus/.next/standalone ./
 COPY --from=builder /app/locus/.next/static ./locus/.next/static
 
