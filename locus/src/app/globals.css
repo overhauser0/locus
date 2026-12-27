@@ -1,0 +1,181 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+@import "leaflet.markercluster/dist/MarkerCluster.css";
+@import "leaflet.markercluster/dist/MarkerCluster.Default.css";
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  font-family: "Inter", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* School Pins: White base + colored ring & letter */
+.school-pin {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.2px solid;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+  transition: transform 0.14s ease;
+}
+.school-pin:hover { transform: scale(1.18); }
+.school-pin.es { border-color: #0284c7; color: #0284c7; }
+.school-pin.js { border-color: #2563eb; color: #2563eb; }
+.school-pin.hs { border-color: #e11d48; color: #e11d48; }
+.school-pin.cs { border-color: #0891b2; color: #0891b2; }
+.school-pin.ss { border-color: #7c3aed; color: #7c3aed; }
+
+.school-pin.has-note { position: relative; }
+.school-pin.has-note::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.35);
+}
+
+/* Classroom SVG Teardrop Pin */
+.cls-svg-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.34));
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cls-svg-pin:hover { transform: scale(1.14) translateY(-2px); }
+
+/* Competitor Diamond Pin (Active = Purple, AI Draft = Dashed Amber/Purple, Closed = Muted) */
+.comp-pin {
+  width: 24px;
+  height: 24px;
+  transform: rotate(45deg);
+  border-radius: 5px;
+  border: 2px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease;
+}
+.comp-pin:hover { transform: rotate(45deg) scale(1.16); }
+.comp-pin > span {
+  transform: rotate(-45deg);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1;
+}
+.comp-pin.active { background: #9333ea; }
+.comp-pin.ai_draft {
+  background: #f97316;
+  border: 2px dashed #ffffff;
+  animation: compPulse 1.8s infinite;
+}
+.comp-pin.closed { background: #94a3b8; opacity: 0.85; }
+
+@keyframes compPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.55); }
+  50% { box-shadow: 0 0 0 7px rgba(249, 115, 22, 0); }
+}
+
+/* Leaflet Popups & Controls Polish */
+.leaflet-popup-content-wrapper {
+  border-radius: 14px !important;
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.18) !important;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+}
+.leaflet-popup-content {
+  margin: 13px 15px !important;
+  min-width: 244px;
+  font-family: inherit;
+}
+.leaflet-control-zoom {
+  border: none !important;
+  box-shadow: 0 10px 32px rgba(15, 23, 42, 0.12) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+}
+.leaflet-control-zoom a {
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: #0f172a !important;
+  width: 34px !important;
+  height: 34px !important;
+  line-height: 34px !important;
+}
+
+/* Popup Action Buttons */
+.popup-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.popup-icon-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.popup-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #f8fafc;
+  color: #475569 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  text-decoration: none;
+  padding: 0;
+  transition: all 0.14s ease;
+}
+.popup-icon-btn:hover { background: #ffffff; color: #0f172a !important; }
+.popup-icon-btn.map-btn:hover { color: #16a34a !important; background: #f0fdf4; border-color: rgba(22, 163, 74, 0.45); }
+.popup-icon-btn.edit-btn:hover { color: #2563eb !important; background: #eff6ff; border-color: rgba(37, 99, 235, 0.45); }
+.popup-icon-btn.close-btn:hover { color: #dc2626 !important; background: #fef2f2; border-color: rgba(220, 38, 38, 0.4); }
+
+.popup-gaccom-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  font-weight: 800;
+  font-size: 12.5px;
+  padding: 8px 12px;
+  border-radius: 9px;
+}
+.popup-gaccom-btn.is-direct {
+  background: #2563eb;
+  color: #ffffff !important;
+}
+.popup-gaccom-btn.is-search {
+  background: #f8fafc;
+  color: #1e40af !important;
+  border: 1px solid #bfdbfe;
+}
+
+/* MarkerCluster Polish */
+.marker-cluster-small { background-color: rgba(2, 132, 199, 0.18); }
+.marker-cluster-small div { background-color: rgba(2, 132, 199, 0.88); color: #fff; font-weight: 800; }
+.marker-cluster-medium { background-color: rgba(37, 99, 235, 0.2); }
+.marker-cluster-medium div { background-color: rgba(37, 99, 235, 0.9); color: #fff; font-weight: 800; }
+.marker-cluster-large { background-color: rgba(15, 23, 42, 0.2); }
+.marker-cluster-large div { background-color: rgba(15, 23, 42, 0.88); color: #fff; font-weight: 800; }

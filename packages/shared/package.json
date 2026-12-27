@@ -1,0 +1,14 @@
+{
+  "name": "@locus/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./domain": "./src/domain.ts",
+    "./csv": "./src/csv.ts",
+    "./server/session": "./src/server/session.ts",
+    "./server/proxy": "./src/server/proxy.ts"
+  }
+}

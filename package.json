@@ -1,0 +1,24 @@
+{
+  "name": "locus",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "locus"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev --prefix locus-server",
+    "dev:locus": "npm run dev --workspace=locus",
+    "build:server": "npm run build --prefix locus-server",
+    "build:locus": "npm run build --workspace=locus",
+    "typecheck:server": "npm run typecheck --prefix locus-server",
+    "typecheck:locus": "tsc -p locus/tsconfig.json --noEmit",
+    "typecheck": "npm run typecheck:server && npm run typecheck:locus",
+    "seed": "npm run seed --prefix locus-server",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.4"
+  }
+}

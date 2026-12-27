@@ -1,0 +1,1378 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import {
+  ChevronDown,
+  ChevronLeft,
+  CircleDot,
+  LogOut,
+  MapPin,
+  Maximize2,
+  Menu,
+  Plus,
+  Search,
+  Share2,
+  Sparkles,
+  Table2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  formatDistance,
+  formatDistanceExact,
+  getGaccomLink,
+  haversineMeters,
+  OWNER_LABELS,
+  parseCsvText,
+  PREF_META,
+  SCHOOL_TYPE_META,
+  type Classroom,
+  type ClassroomStatus,
+  type Competitor,
+  type CompetitorStatus,
+  type OwnerType,
+  type School,
+  type SchoolType,
+} from '@locus/shared';
+import { authApi, locusApi } from '@/lib/api';
+import type { MapCanvasHandle } from './MapCanvas';
+import CompareModal from './CompareModal';
+import AiResearchModal from './AiResearchModal';
+import { ClassroomModal, CompetitorModal, SchoolNoteModal } from './EntityModals';
+
+const MapCanvas = dynamic(() => import('./MapCanvas'), { ssr: false });
+
+const PREF_ORDER = ['40', '41', '42', '43', '44', '45', '46', '31', '32', '33', '34', '35', '37'];
+
+export default function LocusApp({ onLogout }: { onLogout: () => void }) {
+  const mapRef = useRef<MapCanvasHandle | null>(null);
+
+  const [schools, setSchools] = useState<School[]>([]);
+  const [classrooms, setClassrooms] = useState<Classroom[]>([]);
+  const [competitors, setCompetitors] = useState<Competitor[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [activeTab, setActiveTab] = useState<'filter' | 'classrooms' | 'competitors' | 'data'>('filter');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  // Filters
+  const [visibleClsStatuses, setVisibleClsStatuses] = useState<Set<ClassroomStatus>>(
+    () => new Set(['教室', '候補', '閉店']),
+  );
+  const [visibleCompStatuses, setVisibleCompStatuses] = useState<Set<CompetitorStatus>>(
+    () => new Set(['active', 'ai_draft']),
+  );
+  const [visibleSchoolTypes, setVisibleSchoolTypes] = useState<Set<SchoolType>>(
+    () => new Set(['es', 'js', 'hs', 'cs', 'ss']),
+  );
+  const [visibleOwners, setVisibleOwners] = useState<Set<OwnerType>>(
+    () => new Set(['pub', 'prv', 'nat']),
+  );
+  const [visiblePrefs, setVisiblePrefs] = useState<Set<string>>(() => new Set(PREF_ORDER));
+
+  // Map modes
+  const [useClustering, setUseClustering] = useState(true);
+  const [showCircles, setShowCircles] = useState(true);
+  const [radiusMeters, setRadiusMeters] = useState(2000);
+  const [circleTargets, setCircleTargets] = useState<Set<ClassroomStatus>>(
+    () => new Set(['教室', '候補']),
+  );
+  const [simMode, setSimMode] = useState(false);
+  const [simPoint, setSimPoint] = useState<{ lat: number; lng: number } | null>(null);
+  const [viewportLimit, setViewportLimit] = useState({ limited: false, totalInView: 0 });
+
+  // Analysis Drawer
+  const [drawerTarget, setDrawerTarget] = useState<{
+    title: string;
+    sub: string;
+    badge: string;
+    lat: number;
+    lng: number;
+    isSim: boolean;
+  } | null>(null);
+  const [drawerSection, setDrawerSection] = useState<'schools' | 'competitors'>('schools');
+  const [drawerSchoolFilter, setDrawerSchoolFilter] = useState<'all' | 'es' | 'js' | 'hs' | 'other'>('all');
+
+  // Modals & Quick URL Bar
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [clsModal, setClsModal] = useState<{
+    open: boolean;
+    editing: Classroom | null;
+    preset?: { status?: ClassroomStatus; lat?: number; lng?: number } | null;
+  }>({ open: false, editing: null });
+  const [compModal, setCompModal] = useState<{ open: boolean; editing: Competitor | null }>({
+    open: false,
+    editing: null,
+  });
+  const [noteSchool, setNoteSchool] = useState<School | null>(null);
+  const [quickUrlSchool, setQuickUrlSchool] = useState<School | null>(null);
+  const [quickUrlValue, setQuickUrlValue] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
+  const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
+  }, []);
+
+  const loadAllData = useCallback(async () => {
+    const [schRes, clsRes, compRes] = await Promise.all([
+      locusApi.getSchools(),
+      locusApi.getClassrooms(),
+      locusApi.getCompetitors(),
+    ]);
+    setSchools(schRes.schools);
+    setClassrooms(clsRes.classrooms);
+    setCompetitors(compRes.competitors);
+  }, []);
+
+  useEffect(() => {
+    loadAllData()
+      .then(() => setTimeout(() => mapRef.current?.fitClassrooms(), 300))
+      .catch((err) => showToast(err instanceof Error ? err.message : 'データ読込エラー'))
+      .finally(() => setLoading(false));
+  }, [loadAllData, showToast]);
+
+  // Derived filtered schools
+  const filteredSchools = useMemo(() => {
+    return schools.filter(
+      (s) =>
+        visiblePrefs.has(s.pref_code) &&
+        visibleOwners.has(s.owner_type) &&
+        visibleSchoolTypes.has(s.school_type),
+    );
+  }, [schools, visiblePrefs, visibleOwners, visibleSchoolTypes]);
+
+  const draftCompetitors = useMemo(
+    () => competitors.filter((c) => c.status === 'ai_draft'),
+    [competitors],
+  );
+
+  // Catchment items for right drawer
+  const drawerItems = useMemo(() => {
+    if (!drawerTarget) return { schools: [], competitors: [] };
+    const { lat, lng } = drawerTarget;
+    const degLat = radiusMeters / 111000 + 0.01;
+    const degLng = radiusMeters / (111000 * Math.cos((lat * Math.PI) / 180)) + 0.01;
+
+    const schList: Array<{ school: School; dist: number }> = [];
+    for (const s of schools) {
+      if (!visibleOwners.has(s.owner_type)) continue;
+      if (Math.abs(s.lat - lat) > degLat || Math.abs(s.lng - lng) > degLng) continue;
+      const dist = haversineMeters(lat, lng, s.lat, s.lng);
+      if (dist <= radiusMeters) schList.push({ school: s, dist });
+    }
+    schList.sort((a, b) => a.dist - b.dist);
+
+    const compList: Array<{ comp: Competitor; dist: number }> = [];
+    for (const c of competitors) {
+      if (c.status !== 'active' && c.status !== 'ai_draft') continue;
+      if (Math.abs(c.lat - lat) > degLat || Math.abs(c.lng - lng) > degLng) continue;
+      const dist = haversineMeters(lat, lng, c.lat, c.lng);
+      if (dist <= radiusMeters) compList.push({ comp: c, dist });
+    }
+    compList.sort((a, b) => a.dist - b.dist);
+
+    return { schools: schList, competitors: compList };
+  }, [drawerTarget, schools, competitors, radiusMeters, visibleOwners]);
+
+  // Search suggestions
+  const searchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return { cls: [] as Classroom[], comps: [] as Competitor[], sch: [] as School[] };
+    return {
+      cls: classrooms
+        .filter((c) => c.name.toLowerCase().includes(q) || c.address.toLowerCase().includes(q))
+        .slice(0, 5),
+      comps: competitors
+        .filter((c) => c.name.toLowerCase().includes(q) || c.brand.toLowerCase().includes(q))
+        .slice(0, 5),
+      sch: schools
+        .filter((s) => s.name.toLowerCase().includes(q) || s.address.toLowerCase().includes(q))
+        .slice(0, 12),
+    };
+  }, [searchQuery, classrooms, competitors, schools]);
+
+  const prefSummaryLabel = useMemo(() => {
+    const total = PREF_ORDER.length;
+    const n = visiblePrefs.size;
+    if (n === total) return `全${total}県`;
+    if (n === 0) return '未選択';
+    return `${n} / ${total}県`;
+  }, [visiblePrefs]);
+
+  const handleCsvUpload = async (file: File) => {
+    setImportStatus('CSVを読み込み中...');
+    try {
+      const buf = await file.arrayBuffer();
+      let text: string;
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+      } catch {
+        text = new TextDecoder('shift-jis').decode(buf);
+      }
+      const rows = parseCsvText(text);
+      if (rows.length < 2) throw new Error('データ行がありません');
+      const headers = rows[0].map((h) => h.trim().toLowerCase());
+      const findCol = (pats: string[]) => headers.findIndex((h) => pats.some((p) => h.includes(p)));
+      const iName = findCol(['教室名', '名称', '名前', 'name']);
+      const iStatus = findCol(['区分', 'ステータス', 'status']);
+      const iAddr = findCol(['住所', '所在地', 'address']);
+      const iMemo = findCol(['メモ', '備考', 'memo']);
+      const iLat = findCol(['緯度', 'lat']);
+      const iLng = findCol(['経度', 'lng', 'lon']);
+      if (iName === -1) throw new Error('「教室名」列が見つかりません');
+
+      const items = rows.slice(1).map((r) => {
+        const lat = iLat >= 0 ? parseFloat((r[iLat] || '').trim()) : NaN;
+        const lng = iLng >= 0 ? parseFloat((r[iLng] || '').trim()) : NaN;
+        return {
+          name: (r[iName] || '').trim(),
+          status: iStatus >= 0 ? r[iStatus] : '教室',
+          address: iAddr >= 0 ? r[iAddr] : '',
+          memo: iMemo >= 0 ? r[iMemo] : '',
+          lat: Number.isFinite(lat) ? lat : undefined,
+          lng: Number.isFinite(lng) ? lng : undefined,
+        };
+      }).filter((x) => x.name);
+
+      setImportStatus(`サーバーで座標変換・DB保存中（${items.length}件）...`);
+      const res = await locusApi.importClassrooms(importMode, items);
+      setClassrooms(res.classrooms);
+      setImportStatus(
+        `${res.importedCount}件を取り込みました${res.failed.length ? `（失敗 ${res.failed.length}件）` : ''}`,
+      );
+      showToast(`${res.importedCount}件の教室をDBへ取り込みました`);
+    } catch (err) {
+      setImportStatus(`エラー: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleSaveQuickUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickUrlSchool || !quickUrlValue.trim()) return;
+    const res = await locusApi.patchSchoolNote(quickUrlSchool.id, {
+      gaccom_url: quickUrlValue.trim(),
+    });
+    setSchools((prev) => prev.map((s) => (s.id === res.school.id ? res.school : s)));
+    setQuickUrlSchool(null);
+    setQuickUrlValue('');
+    showToast(`「${res.school.name}」のガッコムURLをDBへ保存しました`);
+  };
+
+  const toggleSet = <T,>(setter: React.Dispatch<React.SetStateAction<Set<T>>>, value: T) => {
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(value)) next.delete(value);
+      else next.add(value);
+      return next;
+    });
+  };
+
+  return (
+    <div className="relative h-screen w-screen overflow-hidden bg-slate-100">
+      <MapCanvas
+        ref={mapRef}
+        schools={schools}
+        filteredSchools={filteredSchools}
+        classrooms={classrooms}
+        competitors={competitors}
+        visibleClsStatuses={visibleClsStatuses}
+        visibleCompStatuses={visibleCompStatuses}
+        visibleOwners={visibleOwners}
+        useClustering={useClustering}
+        showCircles={showCircles}
+        radiusMeters={radiusMeters}
+        circleTargets={circleTargets}
+        simMode={simMode}
+        simPoint={simPoint}
+        onMapClickForSim={(lat, lng) => {
+          setSimPoint({ lat, lng });
+          setDrawerTarget({
+            title: '候補地点（仮置き）',
+            sub: `${lat.toFixed(5)}, ${lng.toFixed(5)} ／ 半径 ${formatDistance(radiusMeters)}`,
+            badge: '仮置き',
+            lat,
+            lng,
+            isSim: true,
+          });
+        }}
+        onViewportLimitChange={setViewportLimit}
+        onEditClassroom={(id) => {
+          const found = classrooms.find((c) => c.id === id) || null;
+          setClsModal({ open: true, editing: found });
+        }}
+        onAnalyzeClassroom={(id) => {
+          const c = classrooms.find((x) => x.id === id);
+          if (!c) return;
+          setDrawerTarget({
+            title: c.name,
+            sub: `${c.address || ''} ／ 半径 ${formatDistance(radiusMeters)}`,
+            badge: c.status,
+            lat: c.lat,
+            lng: c.lng,
+            isSim: false,
+          });
+        }}
+        onEditSchoolNote={(id) => {
+          const s = schools.find((x) => x.id === id) || null;
+          setNoteSchool(s);
+        }}
+        onGaccomSearchClick={(id) => {
+          const s = schools.find((x) => x.id === id) || null;
+          if (s) {
+            setQuickUrlSchool(s);
+            setQuickUrlValue('');
+          }
+        }}
+        onEditCompetitor={(id) => {
+          const found = competitors.find((c) => c.id === id) || null;
+          setCompModal({ open: true, editing: found });
+        }}
+        onApproveCompetitor={async (id) => {
+          await locusApi.approveCompetitor(id);
+          await loadAllData();
+          showToast('他塾を確定登録しました');
+        }}
+        onRejectCompetitor={async (id) => {
+          await locusApi.rejectCompetitor(id);
+          await loadAllData();
+          showToast('AI候補を却下しました');
+        }}
+      />
+
+      {/* Top Floating Quickbar */}
+      <div
+        className={`pointer-events-none absolute top-3.5 right-3.5 z-[820] flex flex-wrap items-center gap-2 transition-all ${
+          sidebarOpen ? 'left-[372px]' : 'left-3.5'
+        }`}
+      >
+        {!sidebarOpen && (
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-3.5 py-2 text-xs font-bold text-slate-900 shadow-lg backdrop-blur-md hover:bg-white"
+          >
+            <Menu className="h-4 w-4" />
+            メニュー
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setSimMode((v) => !v)}
+          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition ${
+            simMode
+              ? 'border-green-700 bg-green-600 text-white'
+              : 'border-white/80 bg-white/90 text-slate-800 hover:bg-white'
+          }`}
+        >
+          <MapPin className="h-3.5 w-3.5" />
+          候補を仮置き
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setUseClustering((v) => !v)}
+          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition ${
+            useClustering
+              ? 'border-slate-900 bg-slate-900 text-white'
+              : 'border-white/80 bg-white/90 text-slate-800 hover:bg-white'
+          }`}
+        >
+          <Share2 className="h-3.5 w-3.5" />
+          ピンまとめ：{useClustering ? 'ON' : 'OFF'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowCircles((v) => !v)}
+          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition ${
+            showCircles
+              ? 'border-slate-900 bg-slate-900 text-white'
+              : 'border-white/80 bg-white/90 text-slate-800 hover:bg-white'
+          }`}
+        >
+          <CircleDot className="h-3.5 w-3.5" />
+          商圏円 {formatDistance(radiusMeters)}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => mapRef.current?.fitClassrooms()}
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md hover:bg-white"
+        >
+          <Maximize2 className="h-3.5 w-3.5" />
+          全教室表示
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setCompareOpen(true)}
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md hover:bg-white"
+        >
+          <Table2 className="h-3.5 w-3.5" />
+          商圏比較
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setAiOpen(true)}
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-purple-700 bg-purple-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-lg transition hover:bg-purple-800"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          AI他塾調査
+          {draftCompetitors.length > 0 && (
+            <span className="rounded-full bg-orange-400 px-1.5 py-0.2 text-[10px] font-black text-slate-950">
+              {draftCompetitors.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* Left Floating Glass Panel */}
+      <aside
+        className={`absolute top-3.5 bottom-3.5 left-3.5 z-[900] flex w-[346px] max-w-[calc(100vw-28px)] flex-col overflow-hidden rounded-2xl border border-white/75 bg-white/90 shadow-2xl backdrop-blur-xl transition-transform duration-200 ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-[380px]'
+        }`}
+      >
+        <div className="border-b border-slate-200/80 p-3.5 pb-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-yellow-400 to-amber-500 text-white shadow-md shadow-amber-500/30">
+                <MapPin className="h-4 w-4" />
+              </div>
+              <div>
+                <h1 className="text-[15px] font-extrabold tracking-tight text-slate-900">Locus</h1>
+                <p className="text-[11px] text-slate-500">教室・小中高・競合分析</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  await authApi.logout();
+                  onLogout();
+                }}
+                title="ログアウト"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white/70 text-slate-500 hover:bg-white hover:text-slate-900"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                title="パネルを閉じる"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white/70 text-slate-500 hover:bg-white hover:text-slate-900"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Global Search */}
+          <div className="relative mt-2.5">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onFocus={() => setSearchOpen(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchOpen(true);
+              }}
+              placeholder="教室・他塾・学校名・地名で検索..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/90 py-2 pl-8 pr-7 text-xs outline-none focus:border-blue-600 focus:bg-white"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSearchOpen(false);
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+
+            {searchOpen && searchQuery.trim() && (
+              <div className="absolute top-full right-0 left-0 z-50 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+                {searchMatches.cls.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setSearchOpen(false);
+                      mapRef.current?.focusClassroom(c.id);
+                    }}
+                    className="flex w-full items-center gap-2 border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-blue-50"
+                  >
+                    <span
+                      className={`h-2.5 w-2.5 rounded-full ${
+                        c.status === '教室'
+                          ? 'bg-yellow-500'
+                          : c.status === '候補'
+                            ? 'bg-green-600'
+                            : 'bg-slate-500'
+                      }`}
+                    />
+                    <span className="truncate font-bold">{c.name}</span>
+                  </button>
+                ))}
+                {searchMatches.comps.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setSearchOpen(false);
+                      mapRef.current?.focusCompetitor(c.id);
+                    }}
+                    className="flex w-full items-center gap-2 border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-purple-50"
+                  >
+                    <span className="h-2.5 w-2.5 rotate-45 bg-purple-600" />
+                    <span className="truncate font-bold">{c.name}</span>
+                  </button>
+                ))}
+                {searchMatches.sch.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      setSearchOpen(false);
+                      mapRef.current?.focusSchool(s.id);
+                    }}
+                    className="flex w-full items-center gap-2 border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-blue-50"
+                  >
+                    <span className="font-extrabold text-blue-600">
+                      {SCHOOL_TYPE_META[s.school_type].short}
+                    </span>
+                    <span className="truncate font-semibold">{s.name}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setSearchOpen(false);
+                    try {
+                      const geo = await locusApi.geocode(searchQuery);
+                      if (geo.found && geo.lat !== undefined && geo.lng !== undefined) {
+                        mapRef.current?.flyTo(geo.lat, geo.lng, 14);
+                        showToast(`「${geo.title || searchQuery}」へ移動しました`);
+                      } else {
+                        showToast('該当する地名が見つかりませんでした');
+                      }
+                    } catch {
+                      showToast('地名検索に失敗しました');
+                    }
+                  }}
+                  className="w-full bg-slate-50 px-3 py-2 text-left text-xs font-bold text-blue-600 hover:bg-blue-50"
+                >
+                  「{searchQuery}」を地名で地図移動 →
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* KPI Strip */}
+          <div className="mt-2.5 grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200/80 bg-slate-100/80 py-1.5 text-center">
+            <div>
+              <div className="text-[10px] font-semibold text-slate-500">教室</div>
+              <div className="text-xs font-extrabold">{classrooms.length}</div>
+            </div>
+            <div>
+              <div className="text-[10px] font-semibold text-slate-500">他塾</div>
+              <div className="text-xs font-extrabold text-purple-700">{competitors.length}</div>
+            </div>
+            <div>
+              <div className="text-[10px] font-semibold text-slate-500">表示学校</div>
+              <div className="text-xs font-extrabold">{filteredSchools.length.toLocaleString()}</div>
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <div className="mt-2.5 grid grid-cols-4 gap-1 rounded-xl bg-slate-900/5 p-1 text-[11.5px] font-bold">
+            {(
+              [
+                ['filter', 'フィルタ'],
+                ['classrooms', '教室'],
+                ['competitors', '他塾'],
+                ['data', 'データ'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={`rounded-lg py-1.5 transition ${
+                  activeTab === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Tab Body */}
+        <div className="flex-1 space-y-2.5 overflow-y-auto p-3 text-xs">
+          {loading ? (
+            <div className="py-10 text-center text-slate-400">PostgreSQL からデータ取得中...</div>
+          ) : activeTab === 'filter' ? (
+            <>
+              {/* Classrooms */}
+              <section className="rounded-xl border border-slate-200/80 bg-white/80 p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <h2 className="font-extrabold text-slate-900">当社教室</h2>
+                  <button
+                    type="button"
+                    onClick={() => mapRef.current?.fitClassrooms()}
+                    className="text-[11px] font-bold text-blue-600"
+                  >
+                    範囲を合わせる
+                  </button>
+                </div>
+                <div className="space-y-1">
+                  {(['教室', '候補', '閉店'] as const).map((st) => (
+                    <label key={st} className="flex cursor-pointer items-center gap-2 py-0.5">
+                      <input
+                        type="checkbox"
+                        checked={visibleClsStatuses.has(st)}
+                        onChange={() => toggleSet(setVisibleClsStatuses, st)}
+                      />
+                      <span
+                        className={`h-3 w-3 rounded-full ${
+                          st === '教室'
+                            ? 'bg-yellow-500'
+                            : st === '候補'
+                              ? 'bg-green-600'
+                              : 'bg-slate-500'
+                        }`}
+                      />
+                      <span className="flex-1 font-semibold">{st}</span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-500">
+                        {classrooms.filter((c) => c.status === st).length}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </section>
+
+              {/* Competitors */}
+              <section className="rounded-xl border border-slate-200/80 bg-white/80 p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <h2 className="font-extrabold text-slate-900">他塾（競合）</h2>
+                  <button
+                    type="button"
+                    onClick={() => setAiOpen(true)}
+                    className="text-[11px] font-bold text-purple-700"
+                  >
+                    AIで調査
+                  </button>
+                </div>
+                <div className="space-y-1">
+                  {(
+                    [
+                      ['active', '他塾（確定）', 'bg-purple-600'],
+                      ['ai_draft', 'AI検出（承認待ち）', 'bg-orange-500'],
+                      ['closed', '閉校（他塾）', 'bg-slate-400'],
+                    ] as const
+                  ).map(([st, label, dot]) => (
+                    <label key={st} className="flex cursor-pointer items-center gap-2 py-0.5">
+                      <input
+                        type="checkbox"
+                        checked={visibleCompStatuses.has(st)}
+                        onChange={() => toggleSet<CompetitorStatus>(setVisibleCompStatuses, st)}
+                      />
+                      <span className={`h-2.5 w-2.5 rotate-45 ${dot}`} />
+                      <span className="flex-1 font-semibold">{label}</span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-500">
+                        {competitors.filter((c) => c.status === st).length}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </section>
+
+              {/* Catchment Radius */}
+              <section className="rounded-xl border border-slate-200/80 bg-white/80 p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <h2 className="font-extrabold text-slate-900">商圏円</h2>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={showCircles}
+                      onChange={(e) => setShowCircles(e.target.checked)}
+                    />
+                    表示
+                  </label>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[500, 1000, 1500, 2000, 3000, 5000].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setRadiusMeters(r)}
+                      className={`rounded-lg border py-1.5 text-[11px] font-bold ${
+                        radiusMeters === r
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-white text-slate-600'
+                      }`}
+                    >
+                      {formatDistance(r)}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 flex items-center gap-3 border-t border-dashed border-slate-200 pt-2 text-[11px]">
+                  <span className="text-slate-500">対象:</span>
+                  {(['教室', '候補', '閉店'] as const).map((st) => (
+                    <label key={st} className="inline-flex cursor-pointer items-center gap-1 font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={circleTargets.has(st)}
+                        onChange={() => toggleSet(setCircleTargets, st)}
+                      />
+                      {st}
+                    </label>
+                  ))}
+                </div>
+              </section>
+
+              {/* Schools */}
+              <section className="rounded-xl border border-slate-200/80 bg-white/80 p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <h2 className="font-extrabold text-slate-900">小中高ピン</h2>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={useClustering}
+                      onChange={(e) => setUseClustering(e.target.checked)}
+                    />
+                    ピンをまとめる
+                  </label>
+                </div>
+                <div className="space-y-1">
+                  {(['es', 'js', 'hs', 'cs', 'ss'] as const).map((tp) => (
+                    <label key={tp} className="flex cursor-pointer items-center gap-2 py-0.5">
+                      <input
+                        type="checkbox"
+                        checked={visibleSchoolTypes.has(tp)}
+                        onChange={() => toggleSet(setVisibleSchoolTypes, tp)}
+                      />
+                      <span
+                        className="flex h-5 w-5 items-center justify-center rounded-full border-2 bg-white text-[10px] font-extrabold"
+                        style={{
+                          borderColor: SCHOOL_TYPE_META[tp].color,
+                          color: SCHOOL_TYPE_META[tp].color,
+                        }}
+                      >
+                        {SCHOOL_TYPE_META[tp].short}
+                      </span>
+                      <span className="flex-1 font-semibold">{SCHOOL_TYPE_META[tp].label}</span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-500">
+                        {schools
+                          .filter(
+                            (s) =>
+                              s.school_type === tp &&
+                              visiblePrefs.has(s.pref_code) &&
+                              visibleOwners.has(s.owner_type),
+                          )
+                          .length.toLocaleString()}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <div className="mt-2 grid grid-cols-3 gap-1.5 border-t border-dashed border-slate-200 pt-2">
+                  {(['pub', 'prv', 'nat'] as const).map((ow) => (
+                    <label
+                      key={ow}
+                      className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1 text-[11px] font-bold"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={visibleOwners.has(ow)}
+                        onChange={() => toggleSet(setVisibleOwners, ow)}
+                      />
+                      {OWNER_LABELS[ow]}
+                    </label>
+                  ))}
+                </div>
+              </section>
+
+              {/* Prefecture Accordion */}
+              <details className="group rounded-xl border border-slate-200/80 bg-white/80">
+                <summary className="flex cursor-pointer list-none items-center justify-between p-3 font-extrabold text-slate-900">
+                  <span className="flex items-center gap-2">
+                    対象エリア
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-600">
+                      {prefSummaryLabel}
+                    </span>
+                  </span>
+                  <ChevronDown className="h-4 w-4 text-slate-400 transition group-open:rotate-180" />
+                </summary>
+                <div className="border-t border-slate-200/80 p-3 pt-2">
+                  <div className="mb-2 flex flex-wrap gap-2 text-[11px] font-bold text-blue-600">
+                    <button type="button" onClick={() => setVisiblePrefs(new Set(PREF_ORDER))}>
+                      全選択
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVisiblePrefs(new Set(['40', '41', '42', '43', '44', '45', '46']))}
+                    >
+                      九州
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVisiblePrefs(new Set(['31', '32', '33', '34', '35']))}
+                    >
+                      中国
+                    </button>
+                    <button type="button" onClick={() => setVisiblePrefs(new Set(['37']))}>
+                      香川
+                    </button>
+                    <button type="button" onClick={() => setVisiblePrefs(new Set())}>
+                      解除
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {PREF_ORDER.map((code) => (
+                      <label
+                        key={code}
+                        className={`flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] ${
+                          visiblePrefs.has(code)
+                            ? 'border-slate-400 bg-slate-900/5 font-bold text-slate-900'
+                            : 'border-slate-200 bg-white text-slate-500'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={visiblePrefs.has(code)}
+                          onChange={() => toggleSet(setVisiblePrefs, code)}
+                        />
+                        {PREF_META[code].name.replace('県', '')}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </details>
+            </>
+          ) : activeTab === 'classrooms' ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-500">{classrooms.length}件登録済み</span>
+                <button
+                  type="button"
+                  onClick={() => setClsModal({ open: true, editing: null })}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  教室を追加
+                </button>
+              </div>
+              {classrooms.map((c) => (
+                <div
+                  key={c.id}
+                  onClick={() => mapRef.current?.focusClassroom(c.id)}
+                  className="cursor-pointer rounded-xl border border-slate-200 bg-white p-2.5 hover:border-slate-400"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                          c.status === '教室'
+                            ? 'bg-yellow-500'
+                            : c.status === '候補'
+                              ? 'bg-green-600'
+                              : 'bg-slate-500'
+                        }`}
+                      />
+                      <span className="truncate font-extrabold text-slate-900">{c.name}</span>
+                      {c.status !== '教室' && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold text-white ${
+                            c.status === '候補' ? 'bg-green-600' : 'bg-slate-500'
+                          }`}
+                        >
+                          {c.status}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setClsModal({ open: true, editing: c });
+                      }}
+                      className="rounded border border-slate-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-600"
+                    >
+                      編集
+                    </button>
+                  </div>
+                  <div className="mt-1 truncate text-[11px] text-slate-500">{c.address}</div>
+                </div>
+              ))}
+            </div>
+          ) : activeTab === 'competitors' ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAiOpen(true)}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-purple-700 py-1.5 text-[11px] font-extrabold text-white"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  AIで他塾調査
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCompModal({ open: true, editing: null })}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  手動追加
+                </button>
+              </div>
+              {competitors.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-slate-400">
+                  まだ他塾が登録されていません。「AIで他塾調査」または「手動追加」から登録できます。
+                </div>
+              ) : (
+                competitors.map((comp) => (
+                  <div
+                    key={comp.id}
+                    onClick={() => mapRef.current?.focusCompetitor(comp.id)}
+                    className="cursor-pointer rounded-xl border border-slate-200 bg-white p-2.5 hover:border-purple-400"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold text-white ${
+                            comp.status === 'ai_draft'
+                              ? 'bg-orange-500'
+                              : comp.status === 'active'
+                                ? 'bg-purple-600'
+                                : 'bg-slate-400'
+                          }`}
+                        >
+                          {comp.status === 'ai_draft' ? 'AI' : comp.style}
+                        </span>
+                        <span className="truncate font-extrabold text-slate-900">{comp.name}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCompModal({ open: true, editing: comp });
+                        }}
+                        className="rounded border border-slate-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-600"
+                      >
+                        編集
+                      </button>
+                    </div>
+                    <div className="mt-1 truncate text-[11px] text-slate-500">{comp.address}</div>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <section className="rounded-xl border border-slate-200 bg-white p-3">
+                <h2 className="font-extrabold text-slate-900">教室CSV一括インポート（DB保存）</h2>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Excel編集のCSVをアップロードすると、サーバー側で座標変換してPostgreSQLへ保存し全員に即共有されます。
+                </p>
+                <div className="mt-2 flex gap-4 text-[11px] font-bold">
+                  <label className="inline-flex items-center gap-1">
+                    <input
+                      type="radio"
+                      checked={importMode === 'replace'}
+                      onChange={() => setImportMode('replace')}
+                    />
+                    置き換え
+                  </label>
+                  <label className="inline-flex items-center gap-1">
+                    <input
+                      type="radio"
+                      checked={importMode === 'append'}
+                      onChange={() => setImportMode('append')}
+                    />
+                    追加
+                  </label>
+                </div>
+                <label className="mt-2.5 flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 hover:border-blue-500">
+                  <Upload className="h-5 w-5 text-slate-400" />
+                  <span className="mt-1 font-bold text-slate-700">CSVファイルを選択</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleCsvUpload(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {importStatus && (
+                  <div className="mt-2 rounded-lg bg-blue-50 px-2.5 py-2 text-[11px] font-bold text-blue-800">
+                    {importStatus}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Viewport Limit Hint */}
+      {viewportLimit.limited && !useClustering && (
+        <div className="absolute bottom-16 left-1/2 z-[845] flex -translate-x-1/2 items-center gap-3 rounded-full bg-slate-900/90 px-4 py-2 text-xs font-semibold text-white shadow-xl backdrop-blur-md">
+          <span>
+            広域のため中央800校（範囲内 {viewportLimit.totalInView.toLocaleString()}校中）を表示中
+          </span>
+          <button
+            type="button"
+            onClick={() => setUseClustering(true)}
+            className="rounded-full border border-white/30 bg-white/15 px-2.5 py-0.5 text-[11px] font-bold"
+          >
+            ピンまとめON
+          </button>
+        </div>
+      )}
+
+      {/* Right Catchment Analysis Drawer */}
+      {drawerTarget && (
+        <aside className="absolute top-16 right-3.5 bottom-16 z-[860] flex w-[346px] max-w-[calc(100vw-28px)] flex-col overflow-hidden rounded-2xl border border-white/80 bg-white/95 shadow-2xl backdrop-blur-xl">
+          <div className="flex items-start justify-between border-b border-slate-200 px-3.5 py-3">
+            <div className="min-w-0">
+              {drawerTarget.badge !== '教室' && (
+                <span
+                  className={`mb-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white ${
+                    drawerTarget.badge === '候補'
+                      ? 'bg-green-600'
+                      : drawerTarget.badge === '閉店'
+                        ? 'bg-slate-500'
+                        : 'bg-sky-600'
+                  }`}
+                >
+                  {drawerTarget.badge}
+                </span>
+              )}
+              <h2 className="truncate text-sm font-extrabold text-slate-900">
+                {drawerTarget.title}
+              </h2>
+              <p className="truncate text-[11px] text-slate-500">{drawerTarget.sub}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerTarget(null);
+                if (drawerTarget.isSim) setSimPoint(null);
+              }}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {drawerTarget.isSim && (
+            <div className="flex gap-2 border-b border-green-200 bg-green-50/70 px-3.5 py-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setClsModal({
+                    open: true,
+                    editing: null,
+                    preset: { status: '候補', lat: drawerTarget.lat, lng: drawerTarget.lng },
+                  })
+                }
+                className="flex-1 rounded-lg bg-green-600 py-1.5 text-xs font-extrabold text-white"
+              >
+                この場所を候補として登録
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSimPoint(null);
+                  setDrawerTarget(null);
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold"
+              >
+                消去
+              </button>
+            </div>
+          )}
+
+          {/* Switch Schools vs Competitors */}
+          <div className="grid grid-cols-2 gap-1 border-b border-slate-200 bg-slate-50 p-2 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setDrawerSection('schools')}
+              className={`rounded-lg py-1.5 ${
+                drawerSection === 'schools' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+              }`}
+            >
+              圏内の学校（{drawerItems.schools.length}）
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawerSection('competitors')}
+              className={`rounded-lg py-1.5 ${
+                drawerSection === 'competitors'
+                  ? 'bg-white text-purple-700 shadow-xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              圏内の他塾（{drawerItems.competitors.length}）
+            </button>
+          </div>
+
+          {drawerSection === 'schools' ? (
+            <>
+              <div className="flex items-center gap-1 border-b border-slate-200 px-3 py-2">
+                {(['all', 'es', 'js', 'hs', 'other'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setDrawerSchoolFilter(f)}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                      drawerSchoolFilter === f
+                        ? 'border-slate-900 bg-slate-900 text-white'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    {f === 'all' ? 'すべて' : f === 'es' ? '小' : f === 'js' ? '中' : f === 'hs' ? '高' : '義/等'}
+                  </button>
+                ))}
+              </div>
+              <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
+                {drawerItems.schools
+                  .filter(({ school }) => {
+                    if (drawerSchoolFilter === 'all') return true;
+                    if (drawerSchoolFilter === 'other')
+                      return school.school_type === 'cs' || school.school_type === 'ss';
+                    return school.school_type === drawerSchoolFilter;
+                  })
+                  .map(({ school, dist }) => {
+                    const gaccom = getGaccomLink(school);
+                    const hasMemo = Boolean(school.students_text || school.memo);
+                    return (
+                      <div
+                        key={school.id}
+                        onClick={() => mapRef.current?.focusSchool(school.id)}
+                        className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 hover:border-slate-400"
+                      >
+                        <span
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 text-[10px] font-extrabold"
+                          style={{
+                            borderColor: SCHOOL_TYPE_META[school.school_type].color,
+                            color: SCHOOL_TYPE_META[school.school_type].color,
+                          }}
+                        >
+                          {SCHOOL_TYPE_META[school.school_type].short}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-bold text-slate-900">
+                            {school.name}
+                            {hasMemo && (
+                              <span className="ml-1 rounded bg-amber-100 px-1 py-0.2 text-[9.5px] font-extrabold text-amber-800">
+                                メモ
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10.5px] text-slate-500">
+                            {OWNER_LABELS[school.owner_type]}・直線 {formatDistanceExact(dist)}
+                            {school.students_text ? `・${school.students_text}` : ''}
+                          </div>
+                        </div>
+                        {gaccom.isDirect ? (
+                          <a
+                            href={gaccom.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="shrink-0 rounded-lg bg-blue-600 px-2.5 py-1 text-[10.5px] font-extrabold text-white hover:bg-blue-700"
+                          >
+                            ガッコム ↗
+                          </a>
+                        ) : (
+                          <a
+                            href={gaccom.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setQuickUrlSchool(school);
+                              setQuickUrlValue('');
+                            }}
+                            className="shrink-0 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-[10.5px] font-bold text-slate-700 hover:border-blue-400 hover:text-blue-700"
+                          >
+                            ガッコム検索
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            </>
+          ) : (
+            <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
+              {drawerItems.competitors.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400">
+                  圏内に登録済みの他塾はありません
+                </div>
+              ) : (
+                drawerItems.competitors.map(({ comp, dist }) => (
+                  <div
+                    key={comp.id}
+                    onClick={() => mapRef.current?.focusCompetitor(comp.id)}
+                    className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 hover:border-purple-400"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-bold text-slate-900">{comp.name}</div>
+                      <div className="text-[10.5px] text-slate-500">
+                        {comp.style}・直線 {formatDistanceExact(dist)}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white ${
+                        comp.status === 'ai_draft' ? 'bg-orange-500' : 'bg-purple-600'
+                      }`}
+                    >
+                      {comp.status === 'ai_draft' ? 'AI未承認' : '確定'}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </aside>
+      )}
+
+      {/* Quick Gaccom URL Registration Bar */}
+      {quickUrlSchool && (
+        <div className="fixed bottom-5 left-1/2 z-[1500] w-[620px] max-w-[calc(100vw-28px)] -translate-x-1/2 rounded-2xl border border-blue-300 bg-white/95 p-3 shadow-2xl backdrop-blur-lg">
+          <form onSubmit={handleSaveQuickUrl} className="space-y-2">
+            <div className="flex items-center gap-2 text-xs text-slate-600">
+              <span className="h-2 w-2 rounded-full bg-blue-600" />
+              <strong className="text-slate-900">{quickUrlSchool.name}</strong>
+              <span>のガッコムURLを登録（DB保存）</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="url"
+                required
+                value={quickUrlValue}
+                onChange={(e) => setQuickUrlValue(e.target.value)}
+                placeholder="コピーしたガッコムURLを貼付 (Ctrl+V)"
+                className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs outline-none focus:border-blue-600"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const txt = (await navigator.clipboard.readText()).trim();
+                    if (txt) setQuickUrlValue(txt);
+                  } catch {
+                    showToast('入力欄に Ctrl+V で貼り付けてください');
+                  }
+                }}
+                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold"
+              >
+                貼付
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+              >
+                登録
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickUrlSchool(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modals */}
+      <CompareModal
+        open={compareOpen}
+        radiusMeters={radiusMeters}
+        visibleOwners={visibleOwners}
+        onChangeRadius={(r) => setRadiusMeters(r)}
+        onSelectClassroom={(id) => mapRef.current?.focusClassroom(id)}
+        onClose={() => setCompareOpen(false)}
+      />
+
+      <AiResearchModal
+        open={aiOpen}
+        classrooms={classrooms}
+        draftCompetitors={draftCompetitors}
+        mapCenter={mapRef.current?.getCenter() || { lat: 33.59, lng: 130.42 }}
+        defaultRadius={radiusMeters}
+        onRefreshData={loadAllData}
+        onFocusCompetitor={(id) => mapRef.current?.focusCompetitor(id)}
+        onClose={() => setAiOpen(false)}
+      />
+
+      <ClassroomModal
+        open={clsModal.open}
+        editing={clsModal.editing}
+        preset={clsModal.preset}
+        onSaved={(saved, isNew) => {
+          setClassrooms((prev) =>
+            isNew ? [...prev, saved] : prev.map((c) => (c.id === saved.id ? saved : c)),
+          );
+          if (isNew && simPoint) {
+            setSimPoint(null);
+            setSimMode(false);
+          }
+          showToast(`「${saved.name}」をDBに保存しました`);
+          setTimeout(() => mapRef.current?.focusClassroom(saved.id), 150);
+        }}
+        onClose={() => setClsModal({ open: false, editing: null })}
+      />
+
+      <CompetitorModal
+        open={compModal.open}
+        editing={compModal.editing}
+        onSaved={async () => {
+          await loadAllData();
+          showToast('他塾情報をDBに保存しました');
+        }}
+        onDeleted={async () => {
+          await loadAllData();
+          showToast('他塾を削除しました');
+        }}
+        onClose={() => setCompModal({ open: false, editing: null })}
+      />
+
+      <SchoolNoteModal
+        school={noteSchool}
+        onSaved={(updated) => {
+          setSchools((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+          showToast(`「${updated.name}」のメモ・URLをDBに保存しました`);
+        }}
+        onClose={() => setNoteSchool(null)}
+      />
+
+      {/* Toast */}
+      {toast && (
+        <div className="fixed bottom-6 left-1/2 z-[3000] -translate-x-1/2 rounded-full bg-slate-900/95 px-5 py-2.5 text-xs font-bold text-white shadow-xl">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
