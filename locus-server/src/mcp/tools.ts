@@ -3,8 +3,13 @@ import { z } from 'zod';
 import * as schoolRepo from '../repositories/school.repository';
 import * as classroomRepo from '../repositories/classroom.repository';
 import * as competitorRepo from '../repositories/competitor.repository';
-import { normalizeCompetitorStyle } from '../../../packages/shared/src/domain';
+import {
+  formatStudentCountLabel,
+  normalizeCompetitorStyle,
+  parseStudentCountFromText,
+} from '../../../packages/shared/src/domain';
 import { geocodeAddressGsi } from '../utils/geocode';
+import { researchAndSaveSchoolStudents } from '../services/school-students.service';
 
 const toText = (data: unknown) => ({
   content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }],
@@ -138,21 +143,91 @@ export const registerWriteTools = (server: McpServer) => {
 
   server.tool(
     'update_school_note',
-    '指定した学校IDにガッコム直接URL・児童生徒数・メモを登録または更新します。',
+    '指定した学校IDにガッコム直接URL・直近生徒数（合計・年度）・メモを登録または更新します。',
     {
       school_id: z.string().min(1).describe('学校ID（例: 40:福岡市立大名小学校）'),
       gaccom_url: z.string().url().nullable().optional(),
+      student_count: z
+        .number()
+        .int()
+        .min(0)
+        .max(100000)
+        .nullable()
+        .optional()
+        .describe('直近の合計児童・生徒数（数値）'),
+      student_count_year: z
+        .number()
+        .int()
+        .min(1990)
+        .max(2100)
+        .nullable()
+        .optional()
+        .describe('調査年度（西暦4桁 例: 2025）'),
+      student_count_source: z
+        .string()
+        .max(200)
+        .nullable()
+        .optional()
+        .describe('出典（例: gaccom / mcp / manual）'),
       students_text: z.string().nullable().optional(),
       memo: z.string().optional(),
     },
-    async ({ school_id, gaccom_url, students_text, memo }) => {
-      const updated = await schoolRepo.updateSchoolNote(school_id, {
+    async ({
+      school_id,
+      gaccom_url,
+      student_count,
+      student_count_year,
+      student_count_source,
+      students_text,
+      memo,
+    }) => {
+      const patch: schoolRepo.SchoolNotePatch = {
         gaccom_url,
+        student_count,
+        student_count_year,
+        student_count_source,
         students_text,
         memo,
-      });
+      };
+
+      if (student_count !== undefined) {
+        if (student_count !== null) {
+          if (students_text === undefined) {
+            patch.students_text = formatStudentCountLabel(student_count, student_count_year);
+          }
+          if (student_count_source === undefined) {
+            patch.student_count_source = gaccom_url ? 'gaccom' : 'mcp';
+          }
+        } else {
+          if (student_count_year === undefined) patch.student_count_year = null;
+          if (student_count_source === undefined) patch.student_count_source = null;
+        }
+      } else if (students_text !== undefined) {
+        const inferred = parseStudentCountFromText(students_text);
+        if (inferred !== null) {
+          patch.student_count = inferred;
+          if (student_count_source === undefined) {
+            patch.student_count_source = gaccom_url ? 'gaccom' : 'mcp';
+          }
+        }
+      }
+
+      const updated = await schoolRepo.updateSchoolNote(school_id, patch);
       if (!updated) return toText({ success: false, error: 'School not found' });
       return toText({ success: true, school: updated });
+    },
+  );
+
+  server.tool(
+    'research_school_students',
+    '指定した学校IDについてガッコム（直接URLまたはAI検索）から直近の合計児童・生徒数を自動取得してDBへ保存します。',
+    {
+      school_id: z.string().min(1).describe('学校ID（例: 40:福岡市立大名小学校）'),
+    },
+    async ({ school_id }) => {
+      const result = await researchAndSaveSchoolStudents(school_id);
+      if (!result) return toText({ success: false, error: 'School not found' });
+      return toText({ success: true, ...result });
     },
   );
 };

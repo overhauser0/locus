@@ -38,11 +38,30 @@ export const locusApi = {
   getSchools: () => apiFetch<{ schools: School[] }>('/api/locus/schools'),
   patchSchoolNote: (
     id: string,
-    patch: { gaccom_url?: string | null; students_text?: string | null; memo?: string },
+    patch: {
+      gaccom_url?: string | null;
+      students_text?: string | null;
+      student_count?: number | null;
+      student_count_year?: number | null;
+      student_count_source?: string | null;
+      memo?: string;
+    },
   ) =>
     apiFetch<{ school: School }>(`/api/locus/schools/${encodeURIComponent(id)}/note`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
+    }),
+  researchSchoolStudents: (id: string) =>
+    apiFetch<{
+      found: boolean;
+      school: School;
+      student_count: number | null;
+      student_count_year: number | null;
+      gaccom_url: string | null;
+      method: 'gaccom_direct' | 'gemini_verified' | 'gemini_search' | 'none';
+      message: string;
+    }>(`/api/locus/schools/${encodeURIComponent(id)}/research-students`, {
+      method: 'POST',
     }),
 
   getClassrooms: () => apiFetch<{ classrooms: Classroom[] }>('/api/locus/classrooms'),

@@ -6,6 +6,8 @@ import 'leaflet.markercluster';
 import {
   formatDistance,
   formatDistanceExact,
+  formatSchoolStudents,
+  getEffectiveStudentCount,
   getGaccomLink,
   getGoogleMapsCoordUrl,
   haversineMeters,
@@ -40,6 +42,9 @@ const escHtml = (str: unknown) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+
+const escJsString = (str: string) =>
+  escHtml(JSON.stringify(str));
 
 const buildClassroomSvgIcon = (status: ClassroomStatus | '仮置き') => {
   const s = CLS_PIN_STYLE[status];
@@ -95,11 +100,13 @@ interface MapCanvasProps {
   circleTargets: Set<ClassroomStatus>;
   simMode: boolean;
   simPoint: { lat: number; lng: number } | null;
+  researchingSchoolIds: Set<string>;
   onMapClickForSim: (lat: number, lng: number) => void;
   onViewportLimitChange: (info: { limited: boolean; totalInView: number }) => void;
   onEditClassroom: (id: string) => void;
   onAnalyzeClassroom: (id: string) => void;
   onEditSchoolNote: (id: string) => void;
+  onResearchSchoolStudents: (id: string) => void;
   onGaccomSearchClick: (id: string) => void;
   onEditCompetitor: (id: string) => void;
   onApproveCompetitor: (id: string) => void;
@@ -113,6 +120,7 @@ declare global {
       editClassroom: (id: string) => void;
       analyzeClassroom: (id: string) => void;
       editSchoolNote: (id: string) => void;
+      researchSchoolStudents: (id: string) => void;
       gaccomSearch: (id: string) => void;
       editCompetitor: (id: string) => void;
       approveCompetitor: (id: string) => void;
@@ -134,6 +142,8 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
   const schoolMarkersRef = useRef<Map<string, L.Marker>>(new Map());
   const clsMarkersRef = useRef<Map<string, L.Marker>>(new Map());
   const compMarkersRef = useRef<Map<string, L.Marker>>(new Map());
+  const openSchoolPopupIdRef = useRef<string | null>(null);
+  const prevSchoolLayoutRef = useRef<{ useClustering: boolean; ids: string[] } | null>(null);
   const iconsRef = useRef<{
     school: Record<SchoolType, L.DivIcon>;
     schoolNote: Record<SchoolType, L.DivIcon>;
@@ -154,11 +164,50 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
     return best;
   };
 
-  const buildSchoolPopup = (s: School) => {
+  const hasSchoolMetadata = (s: School) =>
+    Boolean(s.gaccom_url || s.student_count !== null || s.students_text || s.memo);
+
+  const buildSchoolPopup = (schoolInput: School) => {
+    const s = propsRef.current.schools.find((x) => x.id === schoolInput.id) ?? schoolInput;
     const t = SCHOOL_TYPE_META[s.school_type];
     const gaccom = getGaccomLink(s);
     const nearest = getNearestActiveClassroom(s.lat, s.lng);
-    const hasNoteText = Boolean(s.students_text || s.memo);
+    const isResearching = propsRef.current.researchingSchoolIds.has(s.id);
+    const effectiveCount = getEffectiveStudentCount(s);
+    const studentLabel = formatSchoolStudents(s);
+    const countCaption = s.school_type === 'es' ? '直近児童数（合計）' : '直近生徒数（合計）';
+    const metaParts: string[] = [];
+    if (s.student_count_year) metaParts.push(`${s.student_count_year}年度`);
+    if (s.student_count_source === 'gaccom') metaParts.push('ガッコム');
+    else if (s.student_count_source === 'mcp') metaParts.push('MCP登録');
+    else if (s.student_count_source === 'manual') metaParts.push('手動入力');
+    const studentMeta = metaParts.join(' ／ ');
+
+    const studentCardHtml =
+      effectiveCount !== null || studentLabel
+        ? `<div class="popup-student-card">
+            <div style="min-width:0;">
+              <div style="font-size:10px;font-weight:700;color:#1d4ed8;">${countCaption}</div>
+              <div class="popup-student-value">${
+                effectiveCount !== null
+                  ? `${effectiveCount.toLocaleString('ja-JP')}人`
+                  : escHtml(studentLabel)
+              }</div>
+              ${studentMeta ? `<div class="popup-student-meta">${escHtml(studentMeta)}</div>` : ''}
+            </div>
+            <button type="button" class="popup-ai-fetch-btn is-refresh" ${isResearching ? 'disabled' : ''} onclick="window.__locusMap.researchSchoolStudents(${escJsString(s.id)})" title="ガッコムから直近の合計生徒数を再取得">
+              ${isResearching ? '取得中...' : '再取得'}
+            </button>
+          </div>`
+        : `<div class="popup-student-card is-empty">
+            <div style="min-width:0;">
+              <div style="font-size:10px;font-weight:700;color:#64748b;">${countCaption}</div>
+              <div style="font-size:12px;font-weight:700;color:#94a3b8;">${isResearching ? 'ガッコムを調査中...' : '未取得'}</div>
+            </div>
+            <button type="button" class="popup-ai-fetch-btn" ${isResearching ? 'disabled' : ''} onclick="window.__locusMap.researchSchoolStudents(${escJsString(s.id)})" title="AIでガッコムから直近の合計生徒数を取得">
+              ${isResearching ? '取得中...' : '✦ AIで取得'}
+            </button>
+          </div>`;
 
     return `
       <div>
@@ -168,15 +217,15 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
             <span style="font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:99px;background:#f1f5f9;color:#475569;">${OWNER_LABELS[s.owner_type]}</span>
             <span style="font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:99px;background:#f1f5f9;color:#475569;">${escHtml(PREF_META[s.pref_code]?.name || '')}</span>
           </div>
-          ${buildPopupIconBar(s.lat, s.lng, `window.__locusMap.editSchoolNote('${escHtml(s.id)}')`, 'メモ・URL編集')}
+          ${buildPopupIconBar(s.lat, s.lng, `window.__locusMap.editSchoolNote(${escJsString(s.id)})`, '生徒数・メモ・URL編集')}
         </div>
         <h3 style="margin:0 0 3px;font-size:14.5px;font-weight:800;color:#0f172a;">${escHtml(s.name)}</h3>
         <p style="margin:0 0 8px;font-size:11.5px;color:#64748b;">${escHtml(s.address || '住所情報なし')}</p>
+        ${studentCardHtml}
         ${
-          hasNoteText
+          s.memo
             ? `<div style="font-size:11.5px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;padding:7px 9px;border-radius:9px;margin-bottom:8px;">
-                ${s.students_text ? `<div><strong>児童・生徒数：</strong>${escHtml(s.students_text)}</div>` : ''}
-                ${s.memo ? `<div>${escHtml(s.memo)}</div>` : ''}
+                <div>${escHtml(s.memo)}</div>
               </div>`
             : ''
         }
@@ -190,7 +239,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
         ${
           gaccom.isDirect
             ? `<a class="popup-gaccom-btn is-direct" href="${escHtml(gaccom.url)}" target="_blank" rel="noopener noreferrer">ガッコム ↗</a>`
-            : `<a class="popup-gaccom-btn is-search" href="${escHtml(gaccom.url)}" target="_blank" rel="noopener noreferrer" onclick="window.__locusMap.gaccomSearch('${escHtml(s.id)}')">ガッコム検索</a>`
+            : `<a class="popup-gaccom-btn is-search" href="${escHtml(gaccom.url)}" target="_blank" rel="noopener noreferrer" onclick="window.__locusMap.gaccomSearch(${escJsString(s.id)})">ガッコム検索</a>`
         }
       </div>
     `;
@@ -201,6 +250,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
     const degLat = radiusMeters / 111000 + 0.01;
     const degLng = radiusMeters / (111000 * Math.cos((c.lat * Math.PI) / 180)) + 0.01;
     let es = 0, js = 0, hs = 0, other = 0, compCount = 0;
+    let totalStudents = 0, knownStudentSchools = 0;
 
     for (const s of schools) {
       if (!visibleOwners.has(s.owner_type)) continue;
@@ -210,6 +260,12 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
         else if (s.school_type === 'js') js++;
         else if (s.school_type === 'hs') hs++;
         else other++;
+
+        const cnt = getEffectiveStudentCount(s);
+        if (cnt !== null) {
+          totalStudents += cnt;
+          knownStudentSchools++;
+        }
       }
     }
     for (const comp of competitors) {
@@ -230,15 +286,20 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
             ${statusBadge}
             <h3 style="margin:0;font-size:14.5px;font-weight:800;color:#0f172a;">${escHtml(c.name)}</h3>
           </div>
-          ${buildPopupIconBar(c.lat, c.lng, `window.__locusMap.editClassroom('${escHtml(c.id)}')`, '教室を編集')}
+          ${buildPopupIconBar(c.lat, c.lng, `window.__locusMap.editClassroom(${escJsString(c.id)})`, '教室を編集')}
         </div>
         <p style="margin:2px 0 8px;font-size:11.5px;color:#64748b;">${escHtml(c.address || `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`)}</p>
         ${c.memo ? `<div style="font-size:11.5px;background:#f8fafc;border:1px solid #e2e8f0;padding:6px 8px;border-radius:8px;margin-bottom:8px;color:#334155;">${escHtml(c.memo)}</div>` : ''}
         <div style="font-size:11.5px;background:#f8fafc;border:1px solid #e2e8f0;padding:7px 9px;border-radius:9px;margin-bottom:9px;color:#334155;">
           <strong>半径 ${formatDistance(radiusMeters)} 内：学校 ${total}校 ／ 他塾 ${compCount}校</strong><br>
           小 ${es}校 ／ 中 ${js}校 ／ 高 ${hs}校${other ? ` ／ 義・等 ${other}校` : ''}
+          ${
+            knownStudentSchools > 0
+              ? `<div style="margin-top:4px;color:#1d4ed8;font-weight:700;">登録済生徒数計：${totalStudents.toLocaleString('ja-JP')}人（${knownStudentSchools}/${total}校）</div>`
+              : ''
+          }
         </div>
-        <button type="button" onclick="window.__locusMap.analyzeClassroom('${escHtml(c.id)}')" style="width:100%;border:none;background:#0f172a;color:#fff;font-weight:700;font-size:12px;padding:8px 12px;border-radius:9px;cursor:pointer;">
+        <button type="button" onclick="window.__locusMap.analyzeClassroom(${escJsString(c.id)})" style="width:100%;border:none;background:#0f172a;color:#fff;font-weight:700;font-size:12px;padding:8px 12px;border-radius:9px;cursor:pointer;">
           圏内の学校・他塾を見る
         </button>
       </div>
@@ -319,12 +380,18 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
     }
 
     for (const s of toRender) {
-      const hasNote = Boolean(s.gaccom_url || s.students_text || s.memo);
+      const hasNote = hasSchoolMetadata(s);
       const marker = L.marker([s.lat, s.lng], {
         icon: hasNote ? icons.schoolNote[s.school_type] : icons.school[s.school_type],
         title: s.name,
       });
-      marker.bindPopup(() => buildSchoolPopup(s), { maxWidth: 310, closeButton: false });
+      marker.bindPopup(() => buildSchoolPopup(s), { maxWidth: 320, closeButton: false });
+      marker.on('popupopen', () => {
+        openSchoolPopupIdRef.current = s.id;
+      });
+      marker.on('popupclose', () => {
+        if (openSchoolPopupIdRef.current === s.id) openSchoolPopupIdRef.current = null;
+      });
       plain.addLayer(marker);
       schoolMarkersRef.current.set(s.id, marker);
     }
@@ -449,6 +516,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
       editClassroom: (id) => propsRef.current.onEditClassroom(id),
       analyzeClassroom: (id) => propsRef.current.onAnalyzeClassroom(id),
       editSchoolNote: (id) => propsRef.current.onEditSchoolNote(id),
+      researchSchoolStudents: (id) => propsRef.current.onResearchSchoolStudents(id),
       gaccomSearch: (id) => propsRef.current.onGaccomSearchClick(id),
       editCompetitor: (id) => propsRef.current.onEditCompetitor(id),
       approveCompetitor: (id) => propsRef.current.onApproveCompetitor(id),
@@ -461,13 +529,47 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
     };
   }, []);
 
-  // Re-render Schools
+  // Re-render Schools (update in-place when only metadata changed so open popups stay open)
   useEffect(() => {
     const map = mapRef.current;
     const cluster = clusterLayerRef.current;
     const plain = plainLayerRef.current;
     const icons = iconsRef.current;
     if (!map || !cluster || !plain || !icons) return;
+
+    const prev = prevSchoolLayoutRef.current;
+    const sameLayout =
+      prev !== null &&
+      prev.useClustering === props.useClustering &&
+      prev.ids.length === props.filteredSchools.length &&
+      prev.ids.every((id, idx) => id === props.filteredSchools[idx]?.id);
+
+    if (sameLayout) {
+      for (const s of props.filteredSchools) {
+        const marker = schoolMarkersRef.current.get(s.id);
+        if (!marker) continue;
+        const targetIcon = hasSchoolMetadata(s)
+          ? icons.schoolNote[s.school_type]
+          : icons.school[s.school_type];
+        if (marker.getIcon() !== targetIcon) {
+          marker.setIcon(targetIcon);
+        }
+      }
+      const openId = openSchoolPopupIdRef.current;
+      if (openId) {
+        const marker = schoolMarkersRef.current.get(openId);
+        const latest = props.schools.find((x) => x.id === openId);
+        if (marker && latest && marker.isPopupOpen()) {
+          marker.setPopupContent(buildSchoolPopup(latest));
+        }
+      }
+      return;
+    }
+
+    prevSchoolLayoutRef.current = {
+      useClustering: props.useClustering,
+      ids: props.filteredSchools.map((s) => s.id),
+    };
 
     cluster.clearLayers();
     plain.clearLayers();
@@ -480,12 +582,18 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
 
       const markers: L.Marker[] = [];
       for (const s of props.filteredSchools) {
-        const hasNote = Boolean(s.gaccom_url || s.students_text || s.memo);
+        const hasNote = hasSchoolMetadata(s);
         const m = L.marker([s.lat, s.lng], {
           icon: hasNote ? icons.schoolNote[s.school_type] : icons.school[s.school_type],
           title: s.name,
         });
-        m.bindPopup(() => buildSchoolPopup(s), { maxWidth: 310, closeButton: false });
+        m.bindPopup(() => buildSchoolPopup(s), { maxWidth: 320, closeButton: false });
+        m.on('popupopen', () => {
+          openSchoolPopupIdRef.current = s.id;
+        });
+        m.on('popupclose', () => {
+          if (openSchoolPopupIdRef.current === s.id) openSchoolPopupIdRef.current = null;
+        });
         markers.push(m);
         schoolMarkersRef.current.set(s.id, m);
       }
@@ -495,7 +603,18 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
       if (!map.hasLayer(plain)) map.addLayer(plain);
       renderPlainViewportSchools();
     }
-  }, [props.filteredSchools, props.useClustering]);
+  }, [props.filteredSchools, props.useClustering, props.schools]);
+
+  // Refresh open school popup immediately when AI loading state changes
+  useEffect(() => {
+    const openId = openSchoolPopupIdRef.current;
+    if (!openId) return;
+    const marker = schoolMarkersRef.current.get(openId);
+    const latest = props.schools.find((x) => x.id === openId);
+    if (marker && latest && marker.isPopupOpen()) {
+      marker.setPopupContent(buildSchoolPopup(latest));
+    }
+  }, [props.researchingSchoolIds, props.schools]);
 
   // Re-render Classrooms & Circles
   useEffect(() => {

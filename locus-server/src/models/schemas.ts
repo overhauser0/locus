@@ -3,6 +3,15 @@ import { z } from 'zod';
 export const schoolNotePatchSchema = z.object({
   gaccom_url: z.string().trim().url().nullable().optional().or(z.literal('').transform(() => null)),
   students_text: z.string().trim().max(120).nullable().optional().or(z.literal('').transform(() => null)),
+  student_count: z.number().int().min(0).max(100000).nullable().optional(),
+  student_count_year: z.number().int().min(1990).max(2100).nullable().optional(),
+  student_count_source: z
+    .string()
+    .trim()
+    .max(200)
+    .nullable()
+    .optional()
+    .or(z.literal('').transform(() => null)),
   memo: z.string().trim().max(2000).optional(),
 });
 

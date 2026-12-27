@@ -2,8 +2,9 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { extractMcpApiKey, getExpectedMcpApiKey } from './auth';
 import { isMcpWriteEnabled } from './server';
 import { competitorCreateSchema, schoolNotePatchSchema } from '../models/schemas';
+import { parseGaccomStudentsHtml } from '../services/school-students.service';
 
-describe('locus-server MCP auth & Zod schemas', () => {
+describe('locus-server MCP auth, Zod schemas & Gaccom parser', () => {
   const originalEnv = { ...process.env };
 
   afterEach(() => {
@@ -46,8 +47,51 @@ describe('locus-server MCP auth & Zod schemas', () => {
     const note = schoolNotePatchSchema.parse({
       gaccom_url: '',
       students_text: '620名',
+      student_count: 620,
+      student_count_year: 2025,
+      student_count_source: 'gaccom',
       memo: '重点校',
     });
     expect(note.gaccom_url).toBeNull();
+    expect(note.student_count).toBe(620);
+    expect(note.student_count_year).toBe(2025);
+  });
+
+  it('parses latest total student count and survey year from Gaccom students HTML', () => {
+    const widgetHtml = `
+      <html>
+        <head><title>舞鶴小学校(福岡県福岡市中央区) - 学年別の児童生徒数・学級数 | ガッコム</title></head>
+        <body>
+          <li>※&nbsp;福岡市立舞鶴小学校の児童生徒情報の調査年度は【2025年5月1日】です。</li>
+          <div>
+            <p class="countupNum" data-end-num="886">&nbsp;</p>
+            <p class="graph_value_name">学校全体</p>
+            <p class="graph_value_name">児童数</p>
+            <p class="graph_value_name">【2025年度】</p>
+          </div>
+        </body>
+      </html>
+    `;
+    const parsedWidget = parseGaccomStudentsHtml(widgetHtml);
+    expect(parsedWidget.student_count).toBe(886);
+    expect(parsedWidget.student_count_year).toBe(2025);
+    expect(parsedWidget.page_title).toContain('舞鶴小学校');
+
+    const tableHtml = `
+      <html>
+        <head><title>大名小学校(福岡県福岡市中央区) - 学年別の児童生徒数・学級数 | ガッコム</title></head>
+        <body>
+          <p>福岡市立大名小学校の児童生徒情報の調査年度は【2025年5月1日】です。</p>
+          <table>
+            <tr><th></th><th>児童数</th><th>学級規模</th></tr>
+            <tr><th>学校全体</th><td>1,050人</td><td></td></tr>
+            <tr><th>通常学級</th><td>1,046人</td><td>37.4人</td></tr>
+          </table>
+        </body>
+      </html>
+    `;
+    const parsedTable = parseGaccomStudentsHtml(tableHtml);
+    expect(parsedTable.student_count).toBe(1050);
+    expect(parsedTable.student_count_year).toBe(2025);
   });
 });

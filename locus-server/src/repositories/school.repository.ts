@@ -39,13 +39,35 @@ export const listSchools = async (filter: SchoolFilterQuery = {}): Promise<Schoo
 export const findSchoolById = async (id: string): Promise<SchoolRow | undefined> =>
   db.selectFrom('schools').selectAll().where('id', '=', id).executeTakeFirst();
 
+export interface SchoolNotePatch {
+  gaccom_url?: string | null;
+  students_text?: string | null;
+  student_count?: number | null;
+  student_count_year?: number | null;
+  student_count_source?: string | null;
+  student_count_updated_at?: Date | null;
+  memo?: string;
+}
+
 export const updateSchoolNote = async (
   id: string,
-  patch: { gaccom_url?: string | null; students_text?: string | null; memo?: string },
+  patch: SchoolNotePatch,
 ): Promise<SchoolRow | undefined> => {
   const updateObj: Record<string, unknown> = { updated_at: new Date() };
   if (patch.gaccom_url !== undefined) updateObj.gaccom_url = patch.gaccom_url;
   if (patch.students_text !== undefined) updateObj.students_text = patch.students_text;
+  if (patch.student_count !== undefined) updateObj.student_count = patch.student_count;
+  if (patch.student_count_year !== undefined) {
+    updateObj.student_count_year = patch.student_count_year;
+  }
+  if (patch.student_count_source !== undefined) {
+    updateObj.student_count_source = patch.student_count_source;
+  }
+  if (patch.student_count_updated_at !== undefined) {
+    updateObj.student_count_updated_at = patch.student_count_updated_at;
+  } else if (patch.student_count !== undefined) {
+    updateObj.student_count_updated_at = patch.student_count === null ? null : new Date();
+  }
   if (patch.memo !== undefined) updateObj.memo = patch.memo;
 
   return db

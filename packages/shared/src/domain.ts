@@ -16,6 +16,10 @@ export interface School {
   lng: number;
   gaccom_url: string | null;
   students_text: string | null;
+  student_count: number | null;
+  student_count_year: number | null;
+  student_count_source: string | null;
+  student_count_updated_at: string | null;
   memo: string;
   updated_at?: string;
 }
@@ -88,6 +92,8 @@ export interface ComparisonRow {
   hs: number;
   other: number;
   total_schools: number;
+  total_students: number;
+  known_student_schools: number;
   pub: number;
   prv: number;
   nat: number;
@@ -173,6 +179,66 @@ export const formatDistance = (meters: number): string => {
 export const formatDistanceExact = (meters: number): string => {
   if (meters < 1000) return `${Math.round(meters)}m`;
   return `${(meters / 1000).toFixed(2)}km`;
+};
+
+export const parseStudentCountFromText = (text: string | null | undefined): number | null => {
+  if (!text) return null;
+  const normalized = text.replace(/[０-９]/g, (c) =>
+    String.fromCharCode(c.charCodeAt(0) - 0xfee0),
+  );
+  const withUnit = normalized.match(/(\d[\d,]{0,5})\s*(?:人|名)/);
+  const candidate = withUnit?.[1] ?? normalized.match(/^\s*(\d[\d,]{0,5})\s*$/)?.[1];
+  if (!candidate) return null;
+  const num = Number(candidate.replace(/,/g, ''));
+  if (!Number.isInteger(num) || num < 0 || num > 100000) return null;
+  return num;
+};
+
+export const formatStudentCountLabel = (
+  count: number,
+  year?: number | null,
+): string => {
+  const base = `${count.toLocaleString('ja-JP')}人`;
+  return year ? `${base}（${year}年度）` : base;
+};
+
+export const getEffectiveStudentCount = (
+  school: Pick<School, 'student_count' | 'students_text'>,
+): number | null => {
+  if (typeof school.student_count === 'number' && Number.isFinite(school.student_count)) {
+    return school.student_count;
+  }
+  return parseStudentCountFromText(school.students_text);
+};
+
+export const formatSchoolStudents = (
+  school: Pick<School, 'student_count' | 'student_count_year' | 'students_text'>,
+): string | null => {
+  if (typeof school.student_count === 'number' && Number.isFinite(school.student_count)) {
+    return formatStudentCountLabel(school.student_count, school.student_count_year);
+  }
+  const text = school.students_text?.trim();
+  return text || null;
+};
+
+export const isGaccomHost = (hostname: string): boolean => {
+  const h = hostname.toLowerCase();
+  return h === 'www.gaccom.jp' || h === 'gaccom.jp';
+};
+
+/** Normalize a Gaccom school URL (top page or subpage) to its `/students.html` page. */
+export const normalizeGaccomStudentsUrl = (rawUrl: string | null | undefined): string | null => {
+  if (!rawUrl) return null;
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (!isGaccomHost(u.hostname)) return null;
+    const match = u.pathname.match(/^\/schools-(\d+)(?:\.html|\/.*)?$/i);
+    if (!match) return null;
+    return `https://www.gaccom.jp/schools-${match[1]}/students.html`;
+  } catch {
+    return null;
+  }
 };
 
 export const buildGaccomSearchUrl = (

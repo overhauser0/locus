@@ -29,6 +29,7 @@ type SortKey =
   | 'hs'
   | 'other'
   | 'total_schools'
+  | 'total_students'
   | 'competitor_active'
   | 'nearest_classroom_meters'
   | 'nearest_closed_meters';
@@ -102,6 +103,8 @@ export default function CompareModal({
         '高校',
         '義務・中等',
         '学校合計',
+        '登録済生徒数計',
+        '生徒数取得校数',
         '公立',
         '私立',
         '国立',
@@ -123,6 +126,8 @@ export default function CompareModal({
         r.hs,
         r.other,
         r.total_schools,
+        r.total_students,
+        r.known_student_schools,
         r.pub,
         r.prv,
         r.nat,
@@ -229,6 +234,7 @@ export default function CompareModal({
                   {th('hs', '高')}
                   {th('other', '義/等')}
                   {th('total_schools', '学校計')}
+                  {th('total_students', '生徒数計')}
                   {th('competitor_active', '他塾')}
                   {th('nearest_classroom_meters', '最寄り教室')}
                   {th('nearest_closed_meters', '最寄り閉店')}
@@ -275,6 +281,20 @@ export default function CompareModal({
                     <td className="px-3 py-2.5 text-right tabular-nums">{r.other}</td>
                     <td className="px-3 py-2.5 text-right text-sm font-extrabold tabular-nums text-slate-900">
                       {r.total_schools}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {r.known_student_schools > 0 ? (
+                        <>
+                          <div className="font-extrabold text-blue-700">
+                            {r.total_students.toLocaleString('ja-JP')}人
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {r.known_student_schools}/{r.total_schools}校
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 text-right font-bold tabular-nums text-purple-700">
                       {r.competitor_active}

@@ -3,6 +3,7 @@ import * as schoolRepo from '../repositories/school.repository';
 import * as classroomRepo from '../repositories/classroom.repository';
 import * as competitorRepo from '../repositories/competitor.repository';
 import {
+  getEffectiveStudentCount,
   haversineMeters,
   type ComparisonRow,
   type OwnerType,
@@ -73,6 +74,8 @@ export const getComparison = async (c: Context) => {
     let pub = 0;
     let prv = 0;
     let nat = 0;
+    let totalStudents = 0;
+    let knownStudentSchools = 0;
 
     for (let i = 0; i < schools.length; i++) {
       const s = schools[i];
@@ -86,6 +89,12 @@ export const getComparison = async (c: Context) => {
         if (s.owner_type === 'pub') pub++;
         else if (s.owner_type === 'prv') prv++;
         else nat++;
+
+        const cnt = getEffectiveStudentCount(s);
+        if (cnt !== null) {
+          totalStudents += cnt;
+          knownStudentSchools++;
+        }
       }
     }
 
@@ -131,6 +140,8 @@ export const getComparison = async (c: Context) => {
       hs,
       other,
       total_schools: es + js + hs + other,
+      total_students: totalStudents,
+      known_student_schools: knownStudentSchools,
       pub,
       prv,
       nat,

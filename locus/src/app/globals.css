@@ -171,6 +171,63 @@ html, body {
   color: #1e40af !important;
   border: 1px solid #bfdbfe;
 }
+.popup-student-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  border: 1px solid #dbeafe;
+  background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+}
+.popup-student-card.is-empty {
+  border-color: #e2e8f0;
+  background: #f8fafc;
+}
+.popup-student-value {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.2;
+}
+.popup-student-meta {
+  font-size: 10.5px;
+  color: #475569;
+  margin-top: 2px;
+}
+.popup-ai-fetch-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 6px 9px;
+  cursor: pointer;
+  transition: background 0.14s ease, opacity 0.14s ease;
+}
+.popup-ai-fetch-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+.popup-ai-fetch-btn.is-refresh {
+  background: #ffffff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+  padding: 5px 8px;
+}
+.popup-ai-fetch-btn.is-refresh:hover:not(:disabled) {
+  background: #eff6ff;
+}
+.popup-ai-fetch-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
 
 /* MarkerCluster Polish */
 .marker-cluster-small { background-color: rgba(2, 132, 199, 0.18); }

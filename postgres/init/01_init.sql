@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS schools (
     ) STORED,
     gaccom_url TEXT,
     students_text TEXT,
+    student_count INTEGER CHECK (student_count IS NULL OR student_count >= 0),
+    student_count_year SMALLINT CHECK (student_count_year IS NULL OR (student_count_year BETWEEN 1990 AND 2100)),
+    student_count_source TEXT,
+    student_count_updated_at TIMESTAMPTZ,
     memo TEXT NOT NULL DEFAULT '',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

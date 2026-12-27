@@ -19,6 +19,14 @@ export interface SchoolsTable {
   lng: number;
   gaccom_url: string | null;
   students_text: string | null;
+  student_count: ColumnType<number | null, number | null | undefined, number | null>;
+  student_count_year: ColumnType<number | null, number | null | undefined, number | null>;
+  student_count_source: ColumnType<string | null, string | null | undefined, string | null>;
+  student_count_updated_at: ColumnType<
+    Date | null,
+    string | Date | null | undefined,
+    string | Date | null
+  >;
   memo: string;
   updated_at: ColumnType<Date, string | Date | undefined, string | Date>;
 }

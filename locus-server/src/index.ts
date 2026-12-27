@@ -10,6 +10,7 @@ import * as aiController from './controllers/ai.controller';
 import { createMcpRouter } from './mcp/server';
 import { timingSafeCompare } from './utils/security';
 import { geocodeAddressGsi } from './utils/geocode';
+import { ensureSchema } from './db/ensure-schema';
 
 const app = new Hono();
 
@@ -103,6 +104,7 @@ const api = new Hono();
 // Schools
 api.get('/schools', schoolController.getSchools);
 api.patch('/schools/:id/note', schoolController.patchSchoolNote);
+api.post('/schools/:id/research-students', schoolController.researchSchoolStudents);
 
 // Classrooms
 api.get('/classrooms', classroomController.getClassrooms);
@@ -140,6 +142,16 @@ app.route('/api/v1', api);
 app.route('/mcp', createMcpRouter());
 
 const port = Number(process.env.PORT || 5685);
-serve({ fetch: app.fetch, port }, (info) => {
-  console.log(`[locus-server] listening on http://0.0.0.0:${info.port}`);
-});
+
+ensureSchema()
+  .then(() => {
+    console.log('[locus-server] database schema verified');
+  })
+  .catch((err) => {
+    console.error('[locus-server] failed to verify database schema:', err);
+  })
+  .finally(() => {
+    serve({ fetch: app.fetch, port }, (info) => {
+      console.log(`[locus-server] listening on http://0.0.0.0:${info.port}`);
+    });
+  });

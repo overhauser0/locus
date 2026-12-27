@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { Loader2, Sparkles, X } from 'lucide-react';
 import {
   buildGaccomSearchUrl,
+  formatStudentCountLabel,
+  getEffectiveStudentCount,
   OWNER_LABELS,
   SCHOOL_TYPE_META,
   type Classroom,
@@ -455,30 +457,92 @@ export function SchoolNoteModal({
   onClose: () => void;
 }) {
   const [gaccomUrl, setGaccomUrl] = useState('');
-  const [students, setStudents] = useState('');
+  const [studentCount, setStudentCount] = useState('');
+  const [studentYear, setStudentYear] = useState('');
+  const [studentsText, setStudentsText] = useState('');
   const [memo, setMemo] = useState('');
   const [saving, setSaving] = useState(false);
+  const [researching, setResearching] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     if (!school) return;
     setGaccomUrl(school.gaccom_url || '');
-    setStudents(school.students_text || '');
+    const eff = getEffectiveStudentCount(school);
+    setStudentCount(eff !== null ? String(eff) : '');
+    setStudentYear(school.student_count_year ? String(school.student_count_year) : '');
+    setStudentsText(school.students_text || '');
     setMemo(school.memo || '');
+    setFeedback(null);
   }, [school]);
 
   if (!school) return null;
 
+  const handleResearch = async () => {
+    setResearching(true);
+    setFeedback(null);
+    try {
+      const res = await locusApi.researchSchoolStudents(school.id);
+      const updated = res.school;
+      setGaccomUrl(updated.gaccom_url || '');
+      const eff = getEffectiveStudentCount(updated);
+      setStudentCount(eff !== null ? String(eff) : '');
+      setStudentYear(updated.student_count_year ? String(updated.student_count_year) : '');
+      setStudentsText(updated.students_text || '');
+      onSaved(updated);
+      setFeedback({ type: res.found ? 'info' : 'error', text: res.message });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : '生徒数の取得に失敗しました',
+      });
+    } finally {
+      setResearching(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setFeedback(null);
     try {
+      const parsedCount = studentCount.trim() === '' ? null : Number(studentCount.trim());
+      const parsedYear = studentYear.trim() === '' ? null : Number(studentYear.trim());
+      if (
+        parsedCount !== null &&
+        (!Number.isInteger(parsedCount) || parsedCount < 0 || parsedCount > 100000)
+      ) {
+        setFeedback({ type: 'error', text: '生徒数は0〜100,000の整数で入力してください' });
+        return;
+      }
+      if (
+        parsedYear !== null &&
+        (!Number.isInteger(parsedYear) || parsedYear < 1990 || parsedYear > 2100)
+      ) {
+        setFeedback({ type: 'error', text: '調査年度は1990〜2100の西暦4桁で入力してください' });
+        return;
+      }
+
+      const nextText =
+        parsedCount !== null
+          ? formatStudentCountLabel(parsedCount, parsedYear)
+          : studentsText.trim() || null;
+
       const res = await locusApi.patchSchoolNote(school.id, {
         gaccom_url: gaccomUrl.trim() || null,
-        students_text: students.trim() || null,
+        student_count: parsedCount,
+        student_count_year: parsedCount !== null ? parsedYear : null,
+        student_count_source: parsedCount !== null ? 'manual' : null,
+        students_text: nextText,
         memo: memo.trim(),
       });
       onSaved(res.school);
       onClose();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : '保存に失敗しました',
+      });
     } finally {
       setSaving(false);
     }
@@ -491,17 +555,69 @@ export function SchoolNoteModal({
     >
       <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-          <h2 className="text-sm font-extrabold text-slate-900">学校メモ・ガッコムURL登録</h2>
+          <h2 className="text-sm font-extrabold text-slate-900">学校生徒数・メモ・ガッコムURL</h2>
           <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100">
             <X className="h-4 w-4" />
           </button>
         </div>
         <form onSubmit={handleSubmit} className="space-y-3 p-5 text-xs">
-          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-            <div className="font-extrabold text-slate-900">{school.name}</div>
-            <div className="text-[11px] text-slate-500">
-              {SCHOOL_TYPE_META[school.school_type].label}（{OWNER_LABELS[school.owner_type]}）・
-              {school.address}
+          <div className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+            <div className="min-w-0">
+              <div className="font-extrabold text-slate-900">{school.name}</div>
+              <div className="text-[11px] text-slate-500">
+                {SCHOOL_TYPE_META[school.school_type].label}（{OWNER_LABELS[school.owner_type]}）・
+                {school.address}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleResearch}
+              disabled={researching}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-blue-700 disabled:opacity-60"
+            >
+              {researching ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {researching ? '取得中...' : 'AIで取得'}
+            </button>
+          </div>
+          {feedback && (
+            <div
+              className={`rounded-lg border px-3 py-2 text-[11px] font-bold ${
+                feedback.type === 'info'
+                  ? 'border-blue-200 bg-blue-50 text-blue-800'
+                  : 'border-amber-200 bg-amber-50 text-amber-800'
+              }`}
+            >
+              {feedback.text}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="mb-1 block font-bold">直近の合計生徒数（人）</label>
+              <input
+                type="number"
+                min={0}
+                max={100000}
+                value={studentCount}
+                onChange={(e) => setStudentCount(e.target.value)}
+                placeholder="例：682"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-bold">調査年度（西暦）</label>
+              <input
+                type="number"
+                min={1990}
+                max={2100}
+                value={studentYear}
+                onChange={(e) => setStudentYear(e.target.value)}
+                placeholder="例：2025"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
             </div>
           </div>
           <div>
@@ -520,16 +636,7 @@ export function SchoolNoteModal({
               type="url"
               value={gaccomUrl}
               onChange={(e) => setGaccomUrl(e.target.value)}
-              placeholder="https://www.gaccom.jp/schools-12345/"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block font-bold">児童・生徒数（任意）</label>
-            <input
-              value={students}
-              onChange={(e) => setStudents(e.target.value)}
-              placeholder="例：620名"
+              placeholder="https://www.gaccom.jp/schools-12345/students.html"
               className="w-full rounded-lg border border-slate-300 px-3 py-2"
             />
           </div>
@@ -546,7 +653,7 @@ export function SchoolNoteModal({
             <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 font-bold">
               キャンセル
             </button>
-            <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-4 py-2 font-bold text-white">
+            <button type="submit" disabled={saving || researching} className="rounded-lg bg-slate-900 px-4 py-2 font-bold text-white disabled:opacity-60">
               {saving ? '保存中...' : '保存する'}
             </button>
           </div>

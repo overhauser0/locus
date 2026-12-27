@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronLeft,
   CircleDot,
+  Loader2,
   LogOut,
   MapPin,
   Maximize2,
@@ -21,6 +22,8 @@ import {
 import {
   formatDistance,
   formatDistanceExact,
+  formatSchoolStudents,
+  getEffectiveStudentCount,
   getGaccomLink,
   haversineMeters,
   OWNER_LABELS,
@@ -109,6 +112,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
     editing: null,
   });
   const [noteSchool, setNoteSchool] = useState<School | null>(null);
+  const [researchingSchoolIds, setResearchingSchoolIds] = useState<Set<string>>(() => new Set());
   const [quickUrlSchool, setQuickUrlSchool] = useState<School | null>(null);
   const [quickUrlValue, setQuickUrlValue] = useState('');
   const [toast, setToast] = useState<string | null>(null);
@@ -265,6 +269,44 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
     showToast(`「${res.school.name}」のガッコムURLをDBへ保存しました`);
   };
 
+  const handleResearchSchoolStudents = useCallback(
+    async (schoolId: string) => {
+      let alreadyRunning = false;
+      setResearchingSchoolIds((prev) => {
+        if (prev.has(schoolId)) {
+          alreadyRunning = true;
+          return prev;
+        }
+        const next = new Set(prev);
+        next.add(schoolId);
+        return next;
+      });
+      if (alreadyRunning) return;
+
+      try {
+        const res = await locusApi.researchSchoolStudents(schoolId);
+        setSchools((prev) => prev.map((s) => (s.id === res.school.id ? res.school : s)));
+        if (res.found) {
+          const label = formatSchoolStudents(res.school);
+          showToast(`「${res.school.name}」の生徒数 ${label || ''} を取得しました`);
+        } else {
+          showToast(res.message || `「${res.school.name}」の生徒数を特定できませんでした`);
+        }
+      } catch (err) {
+        showToast(
+          `生徒数取得エラー: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      } finally {
+        setResearchingSchoolIds((prev) => {
+          const next = new Set(prev);
+          next.delete(schoolId);
+          return next;
+        });
+      }
+    },
+    [showToast],
+  );
+
   const toggleSet = <T,>(setter: React.Dispatch<React.SetStateAction<Set<T>>>, value: T) => {
     setter((prev) => {
       const next = new Set(prev);
@@ -291,6 +333,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
         circleTargets={circleTargets}
         simMode={simMode}
         simPoint={simPoint}
+        researchingSchoolIds={researchingSchoolIds}
         onMapClickForSim={(lat, lng) => {
           setSimPoint({ lat, lng });
           setDrawerTarget({
@@ -323,6 +366,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
           const s = schools.find((x) => x.id === id) || null;
           setNoteSchool(s);
         }}
+        onResearchSchoolStudents={handleResearchSchoolStudents}
         onGaccomSearchClick={(id) => {
           const s = schools.find((x) => x.id === id) || null;
           if (s) {
@@ -1161,7 +1205,10 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                   })
                   .map(({ school, dist }) => {
                     const gaccom = getGaccomLink(school);
-                    const hasMemo = Boolean(school.students_text || school.memo);
+                    const studentLabel = formatSchoolStudents(school);
+                    const hasCount = getEffectiveStudentCount(school) !== null || Boolean(studentLabel);
+                    const isResearching = researchingSchoolIds.has(school.id);
+                    const hasMemo = Boolean(school.memo);
                     return (
                       <div
                         key={school.id}
@@ -1178,26 +1225,53 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                           {SCHOOL_TYPE_META[school.school_type].short}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-xs font-bold text-slate-900">
-                            {school.name}
+                          <div className="flex items-center gap-1 truncate text-xs font-bold text-slate-900">
+                            <span className="truncate">{school.name}</span>
                             {hasMemo && (
-                              <span className="ml-1 rounded bg-amber-100 px-1 py-0.2 text-[9.5px] font-extrabold text-amber-800">
+                              <span className="shrink-0 rounded bg-amber-100 px-1 py-0.2 text-[9.5px] font-extrabold text-amber-800">
                                 メモ
                               </span>
                             )}
                           </div>
-                          <div className="text-[10.5px] text-slate-500">
-                            {OWNER_LABELS[school.owner_type]}・直線 {formatDistanceExact(dist)}
-                            {school.students_text ? `・${school.students_text}` : ''}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10.5px] text-slate-500">
+                            <span>
+                              {OWNER_LABELS[school.owner_type]}・直線 {formatDistanceExact(dist)}
+                            </span>
+                            {studentLabel && (
+                              <span className="rounded bg-blue-50 px-1.5 py-0.2 font-extrabold text-blue-700">
+                                {studentLabel}
+                              </span>
+                            )}
                           </div>
                         </div>
+                        <button
+                          type="button"
+                          disabled={isResearching}
+                          title={hasCount ? 'ガッコムから生徒数を再取得' : 'AIでガッコムから生徒数を取得'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleResearchSchoolStudents(school.id);
+                          }}
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-extrabold transition disabled:opacity-60 ${
+                            hasCount
+                              ? 'border border-blue-200 bg-white text-blue-700 hover:bg-blue-50'
+                              : 'bg-slate-900 text-white hover:bg-blue-700'
+                          }`}
+                        >
+                          {isResearching ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3 w-3" />
+                          )}
+                          {isResearching ? '取得中' : hasCount ? '更新' : '生徒数'}
+                        </button>
                         {gaccom.isDirect ? (
                           <a
                             href={gaccom.url}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
-                            className="shrink-0 rounded-lg bg-blue-600 px-2.5 py-1 text-[10.5px] font-extrabold text-white hover:bg-blue-700"
+                            className="shrink-0 rounded-lg bg-blue-600 px-2 py-1 text-[10.5px] font-extrabold text-white hover:bg-blue-700"
                           >
                             ガッコム ↗
                           </a>
@@ -1213,7 +1287,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                             }}
                             className="shrink-0 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-[10.5px] font-bold text-slate-700 hover:border-blue-400 hover:text-blue-700"
                           >
-                            ガッコム検索
+                            検索
                           </a>
                         )}
                       </div>

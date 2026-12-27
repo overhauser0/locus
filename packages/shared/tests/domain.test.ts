@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildGaccomSearchUrl,
+  formatSchoolStudents,
+  getEffectiveStudentCount,
   getGaccomLink,
   getGoogleMapsCoordUrl,
   normalizeClassroomStatus,
   normalizeCompetitorStyle,
+  normalizeGaccomStudentsUrl,
+  parseStudentCountFromText,
 } from '../src/domain';
 import { buildCsvWithBom, parseCsvText } from '../src/csv';
 import { createSessionToken, verifySessionToken } from '../src/server/session';
@@ -28,7 +32,7 @@ describe('@locus/shared domain & security helpers', () => {
     expect(normalizeCompetitorStyle('')).toBe('不明');
   });
 
-  it('builds Gaccom links preferring direct URL', () => {
+  it('builds Gaccom links preferring direct URL and normalizes students.html safely', () => {
     const direct = getGaccomLink({
       name: '福岡市立大名小学校',
       address: '福岡県福岡市中央区大名1-1',
@@ -37,11 +41,41 @@ describe('@locus/shared domain & security helpers', () => {
     });
     expect(direct).toEqual({ url: 'https://www.gaccom.jp/schools-12345/', isDirect: true });
 
+    expect(normalizeGaccomStudentsUrl('https://www.gaccom.jp/schools-33645.html')).toBe(
+      'https://www.gaccom.jp/schools-33645/students.html',
+    );
+    expect(normalizeGaccomStudentsUrl('https://gaccom.jp/schools-33645/')).toBe(
+      'https://www.gaccom.jp/schools-33645/students.html',
+    );
+    expect(normalizeGaccomStudentsUrl('https://evil.example.com/schools-33645.html')).toBeNull();
+    expect(normalizeGaccomStudentsUrl('https://www.gaccom.jp/search/p40/')).toBeNull();
+
     const search = buildGaccomSearchUrl('大名小学校', '福岡県福岡市中央区大名1-1', '40');
     expect(search).toContain('site%3Agaccom.jp');
     expect(getGoogleMapsCoordUrl(33.59, 130.42)).toBe(
       'https://www.google.com/maps/search/?api=1&query=33.59,130.42',
     );
+  });
+
+  it('parses and formats school student counts cleanly', () => {
+    expect(parseStudentCountFromText('620名')).toBe(620);
+    expect(parseStudentCountFromText('1,050人（2025年度）')).toBe(1050);
+    expect(parseStudentCountFromText('６８２人')).toBe(682);
+    expect(parseStudentCountFromText('不明')).toBeNull();
+
+    expect(
+      formatSchoolStudents({
+        student_count: 1050,
+        student_count_year: 2025,
+        students_text: '古い文字列',
+      }),
+    ).toBe('1,050人（2025年度）');
+    expect(
+      getEffectiveStudentCount({
+        student_count: null,
+        students_text: '620名',
+      }),
+    ).toBe(620);
   });
 
   it('parses and builds UTF-8 BOM CSV cleanly', () => {
