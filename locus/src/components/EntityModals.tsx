@@ -25,12 +25,14 @@ export function ClassroomModal({
   editing,
   preset,
   onSaved,
+  onDeleted,
   onClose,
 }: {
   open: boolean;
   editing: Classroom | null;
   preset?: { status?: ClassroomStatus; lat?: number; lng?: number } | null;
   onSaved: (cls: Classroom, isNew: boolean) => void;
+  onDeleted?: (cls: Classroom) => Promise<void>;
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
@@ -149,7 +151,7 @@ export function ClassroomModal({
 
   return (
     <div
-      className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[2100] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
       {...backdropProps}
     >
       <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
@@ -255,13 +257,36 @@ export function ClassroomModal({
               className="w-full rounded-lg border border-slate-300 px-3 py-2"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 font-bold">
-              キャンセル
-            </button>
-            <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-4 py-2 font-bold text-white">
-              {saving ? '保存中...' : '保存する'}
-            </button>
+          <div className="flex items-center justify-between pt-2">
+            {editing && onDeleted ? (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  if (!confirm(`「${editing.name}」を削除しますか？`)) return;
+                  setSaving(true);
+                  try {
+                    await onDeleted(editing);
+                    onClose();
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+                className="rounded-lg border border-red-200 px-3 py-2 font-bold text-red-600 hover:bg-red-50 disabled:opacity-50"
+              >
+                削除
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex gap-2">
+              <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 font-bold">
+                キャンセル
+              </button>
+              <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-4 py-2 font-bold text-white">
+                {saving ? '保存中...' : '保存する'}
+              </button>
+            </div>
           </div>
         </form>
       </div>
@@ -411,7 +436,7 @@ export function CompetitorModal({
 
   return (
     <div
-      className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[2100] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
       {...backdropProps}
     >
       <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
@@ -722,7 +747,7 @@ export function SchoolNoteModal({
 
   return (
     <div
-      className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[2100] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
       {...backdropProps}
     >
       <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">

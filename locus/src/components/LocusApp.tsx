@@ -47,7 +47,7 @@ import {
 } from '@/lib/filter-storage';
 import { requestCurrentPosition, type UserLocation } from '@/lib/geolocation';
 import type { MapCanvasHandle } from './MapCanvas';
-import CompareModal from './CompareModal';
+import CompareModal, { type TableModalTab } from './CompareModal';
 import AiResearchModal from './AiResearchModal';
 import { ClassroomModal, CompetitorModal, SchoolNoteModal } from './EntityModals';
 import CustomSelect from './CustomSelect';
@@ -115,7 +115,10 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
   const [drawerSchoolFilter, setDrawerSchoolFilter] = useState<'all' | 'es' | 'js' | 'hs' | 'other'>('all');
 
   // Modals & Quick URL Bar
-  const [compareOpen, setCompareOpen] = useState(false);
+  const [tableModal, setTableModal] = useState<{ open: boolean; tab: TableModalTab }>({
+    open: false,
+    tab: 'comparison',
+  });
   const [aiOpen, setAiOpen] = useState(false);
   const [clsModal, setClsModal] = useState<{
     open: boolean;
@@ -191,6 +194,32 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
   }, []);
+
+  const handleDeleteClassroom = useCallback(
+    async (cls: Classroom) => {
+      try {
+        await locusApi.deleteClassroom(cls.id);
+        setClassrooms((prev) => prev.filter((c) => c.id !== cls.id));
+        showToast(`「${cls.name}」を削除しました`);
+      } catch (err) {
+        showToast(`削除エラー: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    [showToast],
+  );
+
+  const handleDeleteCompetitor = useCallback(
+    async (comp: Competitor) => {
+      try {
+        await locusApi.deleteCompetitor(comp.id);
+        setCompetitors((prev) => prev.filter((c) => c.id !== comp.id));
+        showToast(`「${comp.name}」を削除しました`);
+      } catch (err) {
+        showToast(`削除エラー: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    [showToast],
+  );
 
   const handleLocateMe = useCallback(async () => {
     if (locating) return;
@@ -566,7 +595,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
 
           <button
             type="button"
-            onClick={() => setCompareOpen(true)}
+            onClick={() => setTableModal({ open: true, tab: 'comparison' })}
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/80 bg-white/90 px-3 py-2 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md hover:bg-white sm:px-3.5"
           >
             <Table2 className="h-3.5 w-3.5" />
@@ -867,19 +896,19 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                     [
                       [
                         'active',
-                        '他塾（確定）',
+                        '他塾',
                         'bg-purple-600',
                         'border-purple-500 bg-purple-50/60 text-slate-900',
                       ],
                       [
                         'ai_draft',
-                        'AI検出（承認待ち）',
+                        'AI検出',
                         'bg-orange-500',
                         'border-orange-400 bg-orange-50/60 text-slate-900',
                       ],
                       [
                         'closed',
-                        '閉校（他塾）',
+                        '閉校',
                         'bg-slate-400',
                         'border-slate-400 bg-slate-100/90 text-slate-900',
                       ],
@@ -1112,16 +1141,26 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
             </>
           ) : activeTab === 'classrooms' ? (
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">{classrooms.length}件登録済み</span>
-                <button
-                  type="button"
-                  onClick={() => setClsModal({ open: true, editing: null })}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  教室を追加
-                </button>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-bold text-slate-500">{classrooms.length}件登録済み</span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setTableModal({ open: true, tab: 'classrooms' })}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Table2 className="h-3.5 w-3.5" />
+                    一覧
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setClsModal({ open: true, editing: null })}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    教室を追加
+                  </button>
+                </div>
               </div>
               {classrooms.map((c) => (
                 <div
@@ -1171,19 +1210,27 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
             </div>
           ) : activeTab === 'competitors' ? (
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-1.5">
                 <button
                   type="button"
                   onClick={() => setAiOpen(true)}
-                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-purple-700 py-1.5 text-[11px] font-extrabold text-white"
+                  className="inline-flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-purple-700 px-2 py-1.5 text-[11px] font-extrabold text-white"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  AIで他塾調査
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  AI調査
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableModal({ open: true, tab: 'competitors' })}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  <Table2 className="h-3.5 w-3.5" />
+                  一覧
                 </button>
                 <button
                   type="button"
                   onClick={() => setCompModal({ open: true, editing: null })}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   手動追加
@@ -1621,12 +1668,29 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
 
       {/* Modals */}
       <CompareModal
-        open={compareOpen}
+        open={tableModal.open}
+        activeTab={tableModal.tab}
+        onChangeTab={(tab) => setTableModal((prev) => ({ ...prev, tab }))}
+        classrooms={classrooms}
+        competitors={competitors}
         radiusMeters={radiusMeters}
         visibleOwners={visibleOwners}
         onChangeRadius={(r) => setRadiusMeters(r)}
-        onSelectClassroom={(id) => mapRef.current?.focusClassroom(id)}
-        onClose={() => setCompareOpen(false)}
+        onSelectClassroom={(id) => {
+          closeSidebarOnMobile();
+          mapRef.current?.focusClassroom(id);
+        }}
+        onSelectCompetitor={(id) => {
+          closeSidebarOnMobile();
+          mapRef.current?.focusCompetitor(id);
+        }}
+        onAddClassroom={() => setClsModal({ open: true, editing: null })}
+        onEditClassroom={(cls) => setClsModal({ open: true, editing: cls })}
+        onDeleteClassroom={handleDeleteClassroom}
+        onAddCompetitor={() => setCompModal({ open: true, editing: null })}
+        onEditCompetitor={(comp) => setCompModal({ open: true, editing: comp })}
+        onDeleteCompetitor={handleDeleteCompetitor}
+        onClose={() => setTableModal((prev) => ({ ...prev, open: false }))}
       />
 
       <AiResearchModal
@@ -1653,8 +1717,11 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
             setSimMode(false);
           }
           showToast(`「${saved.name}」をDBに保存しました`);
-          setTimeout(() => mapRef.current?.focusClassroom(saved.id), 150);
+          if (!tableModal.open) {
+            setTimeout(() => mapRef.current?.focusClassroom(saved.id), 150);
+          }
         }}
+        onDeleted={handleDeleteClassroom}
         onClose={() => setClsModal({ open: false, editing: null })}
       />
 
