@@ -12,6 +12,12 @@ import {
 } from '@locus/shared';
 import { locusApi } from '@/lib/api';
 import { useBackdropCloseGuard } from '@/lib/modal-dirty';
+import CustomSelect from './CustomSelect';
+
+const RADIUS_OPTIONS = [500, 1000, 1500, 2000, 3000, 5000].map((r) => ({
+  value: r,
+  label: `半径 ${formatDistance(r)}`,
+}));
 
 interface CompareModalProps {
   open: boolean;
@@ -173,17 +179,14 @@ export default function CompareModal({
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
           <div className="flex items-center gap-3">
             <h2 className="text-base font-extrabold text-slate-900">商圏比較テーブル（学校・他塾）</h2>
-            <select
+            <CustomSelect
               value={radiusMeters}
-              onChange={(e) => onChangeRadius(Number(e.target.value))}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-800"
-            >
-              {[500, 1000, 1500, 2000, 3000, 5000].map((r) => (
-                <option key={r} value={r}>
-                  半径 {formatDistance(r)}
-                </option>
-              ))}
-            </select>
+              options={RADIUS_OPTIONS}
+              onChange={onChangeRadius}
+              ariaLabel="商圏半径"
+              size="sm"
+              className="w-32"
+            />
           </div>
           <button
             type="button"

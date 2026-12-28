@@ -50,8 +50,15 @@ import type { MapCanvasHandle } from './MapCanvas';
 import CompareModal from './CompareModal';
 import AiResearchModal from './AiResearchModal';
 import { ClassroomModal, CompetitorModal, SchoolNoteModal } from './EntityModals';
+import CustomSelect from './CustomSelect';
 
 const MapCanvas = dynamic(() => import('./MapCanvas'), { ssr: false });
+
+const CATCHMENT_RADIUS_OPTIONS = [500, 1000, 1500, 2000, 3000, 5000].map((r) => ({
+  value: r,
+  label: `半径 ${formatDistance(r)}`,
+  description: r === 500 ? '徒歩約6分' : r === 1000 ? '徒歩約12分' : r === 1500 ? '徒歩約19分' : r === 2000 ? '自転車約10分' : r === 3000 ? '自転車約15分' : '広域エリア',
+}));
 
 export default function LocusApp({ onLogout }: { onLogout: () => void }) {
   const mapRef = useRef<MapCanvasHandle | null>(null);
@@ -796,34 +803,51 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                   <button
                     type="button"
                     onClick={() => mapRef.current?.fitClassrooms()}
-                    className="text-[11px] font-bold text-blue-600"
+                    className="text-[11px] font-bold text-blue-600 hover:underline"
                   >
                     範囲を合わせる
                   </button>
                 </div>
-                <div className="space-y-1">
-                  {(['教室', '候補', '閉校'] as const).map((st) => (
-                    <label key={st} className="flex cursor-pointer items-center gap-2 py-0.5">
-                      <input
-                        type="checkbox"
-                        checked={visibleClsStatuses.has(st)}
-                        onChange={() => toggleSet(setVisibleClsStatuses, st)}
-                      />
-                      <span
-                        className={`h-3 w-3 rounded-full ${
-                          st === '教室'
-                            ? 'bg-yellow-500'
-                            : st === '候補'
-                              ? 'bg-green-600'
-                              : 'bg-slate-500'
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['教室', 'bg-yellow-500', 'border-amber-400 bg-amber-50/70 text-slate-900'],
+                      ['候補', 'bg-green-600', 'border-green-500 bg-green-50/70 text-slate-900'],
+                      ['閉校', 'bg-slate-500', 'border-slate-500 bg-slate-100 text-slate-900'],
+                    ] as const
+                  ).map(([st, dot, activeClass]) => {
+                    const active = visibleClsStatuses.has(st);
+                    const count = classrooms.filter((c) => c.status === st).length;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleSet(setVisibleClsStatuses, st)}
+                        className={`flex items-center justify-between gap-1 rounded-xl border-[1.5px] px-2.5 py-2 text-left transition ${
+                          active
+                            ? `${activeClass} font-bold shadow-2xs`
+                            : 'border-transparent bg-slate-100/70 font-semibold text-slate-400 hover:bg-slate-100'
                         }`}
-                      />
-                      <span className="flex-1 font-semibold">{st}</span>
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-500">
-                        {classrooms.filter((c) => c.status === st).length}
-                      </span>
-                    </label>
-                  ))}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={`h-2.5 w-2.5 shrink-0 rounded-full transition ${dot} ${
+                              active ? 'opacity-100' : 'opacity-35'
+                            }`}
+                          />
+                          <span className="truncate text-[11.5px]">{st}</span>
+                        </span>
+                        <span
+                          className={`shrink-0 text-[10.5px] font-extrabold tabular-nums ${
+                            active ? 'text-slate-600' : 'text-slate-400'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </section>
 
@@ -834,32 +858,64 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                   <button
                     type="button"
                     onClick={() => setAiOpen(true)}
-                    className="text-[11px] font-bold text-purple-700"
+                    className="text-[11px] font-bold text-purple-700 hover:underline"
                   >
                     AIで調査
                   </button>
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   {(
                     [
-                      ['active', '他塾（確定）', 'bg-purple-600'],
-                      ['ai_draft', 'AI検出（承認待ち）', 'bg-orange-500'],
-                      ['closed', '閉校（他塾）', 'bg-slate-400'],
+                      [
+                        'active',
+                        '他塾（確定）',
+                        'bg-purple-600',
+                        'border-purple-500 bg-purple-50/60 text-slate-900',
+                      ],
+                      [
+                        'ai_draft',
+                        'AI検出（承認待ち）',
+                        'bg-orange-500',
+                        'border-orange-400 bg-orange-50/60 text-slate-900',
+                      ],
+                      [
+                        'closed',
+                        '閉校（他塾）',
+                        'bg-slate-400',
+                        'border-slate-400 bg-slate-100/90 text-slate-900',
+                      ],
                     ] as const
-                  ).map(([st, label, dot]) => (
-                    <label key={st} className="flex cursor-pointer items-center gap-2 py-0.5">
-                      <input
-                        type="checkbox"
-                        checked={visibleCompStatuses.has(st)}
-                        onChange={() => toggleSet<CompetitorStatus>(setVisibleCompStatuses, st)}
-                      />
-                      <span className={`h-2.5 w-2.5 rotate-45 ${dot}`} />
-                      <span className="flex-1 font-semibold">{label}</span>
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-500">
-                        {competitors.filter((c) => c.status === st).length}
-                      </span>
-                    </label>
-                  ))}
+                  ).map(([st, label, dot, activeClass]) => {
+                    const active = visibleCompStatuses.has(st);
+                    const count = competitors.filter((c) => c.status === st).length;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleSet<CompetitorStatus>(setVisibleCompStatuses, st)}
+                        className={`flex w-full items-center gap-2 rounded-xl border-[1.5px] px-2.5 py-1.5 text-left transition ${
+                          active
+                            ? `${activeClass} font-bold shadow-2xs`
+                            : 'border-transparent bg-slate-100/65 font-semibold text-slate-400 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span
+                          className={`h-2.5 w-2.5 shrink-0 rotate-45 transition ${dot} ${
+                            active ? 'opacity-100' : 'opacity-35'
+                          }`}
+                        />
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold tabular-nums ${
+                            active ? 'bg-white/80 text-slate-600' : 'bg-slate-200/60 text-slate-400'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </section>
 
@@ -867,43 +923,48 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
               <section className="rounded-xl border border-slate-200/80 bg-white/80 p-3">
                 <div className="mb-2 flex items-center justify-between">
                   <h2 className="font-extrabold text-slate-900">商圏円</h2>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-600">
-                    <input
-                      type="checkbox"
-                      checked={showCircles}
-                      onChange={(e) => setShowCircles(e.target.checked)}
-                    />
-                    表示
-                  </label>
+                  <button
+                    type="button"
+                    aria-pressed={showCircles}
+                    onClick={() => setShowCircles((v) => !v)}
+                    className={`rounded-lg border-[1.5px] px-2.5 py-1 text-[11px] font-bold transition ${
+                      showCircles
+                        ? 'border-slate-900 bg-white text-slate-900 shadow-2xs'
+                        : 'border-transparent bg-slate-100 text-slate-400 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    {showCircles ? '表示中' : '非表示'}
+                  </button>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[500, 1000, 1500, 2000, 3000, 5000].map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setRadiusMeters(r)}
-                      className={`rounded-lg border py-1.5 text-[11px] font-bold ${
-                        radiusMeters === r
-                          ? 'border-slate-900 bg-slate-900 text-white'
-                          : 'border-slate-200 bg-white text-slate-600'
-                      }`}
-                    >
-                      {formatDistance(r)}
-                    </button>
-                  ))}
-                </div>
-                <div className="mt-2 flex items-center gap-3 border-t border-dashed border-slate-200 pt-2 text-[11px]">
-                  <span className="text-slate-500">対象:</span>
-                  {(['教室', '候補', '閉校'] as const).map((st) => (
-                    <label key={st} className="inline-flex cursor-pointer items-center gap-1 font-semibold">
-                      <input
-                        type="checkbox"
-                        checked={circleTargets.has(st)}
-                        onChange={() => toggleSet(setCircleTargets, st)}
-                      />
-                      {st}
-                    </label>
-                  ))}
+                <CustomSelect
+                  value={radiusMeters}
+                  options={CATCHMENT_RADIUS_OPTIONS}
+                  onChange={setRadiusMeters}
+                  ariaLabel="商圏円の半径"
+                  icon={<CircleDot className="h-3.5 w-3.5" />}
+                />
+                <div className="mt-2.5 flex items-center gap-1.5 border-t border-dashed border-slate-200 pt-2 text-[11px]">
+                  <span className="shrink-0 font-semibold text-slate-500">対象:</span>
+                  <div className="grid flex-1 grid-cols-3 gap-1.5">
+                    {(['教室', '候補', '閉校'] as const).map((st) => {
+                      const active = circleTargets.has(st);
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleSet(setCircleTargets, st)}
+                          className={`rounded-lg border-[1.5px] py-1 text-center text-[11px] transition ${
+                            active
+                              ? 'border-slate-800 bg-white font-bold text-slate-900 shadow-2xs'
+                              : 'border-transparent bg-slate-100/80 font-semibold text-slate-400 hover:bg-slate-100'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </section>
 
@@ -911,60 +972,84 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
               <section className="rounded-xl border border-slate-200/80 bg-white/80 p-3">
                 <div className="mb-2 flex items-center justify-between">
                   <h2 className="font-extrabold text-slate-900">小中高ピン</h2>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-600">
-                    <input
-                      type="checkbox"
-                      checked={useClustering}
-                      onChange={(e) => setUseClustering(e.target.checked)}
-                    />
-                    ピンをまとめる
-                  </label>
+                  <button
+                    type="button"
+                    aria-pressed={useClustering}
+                    onClick={() => setUseClustering((v) => !v)}
+                    className={`rounded-lg border-[1.5px] px-2.5 py-1 text-[11px] font-bold transition ${
+                      useClustering
+                        ? 'border-slate-900 bg-white text-slate-900 shadow-2xs'
+                        : 'border-transparent bg-slate-100 text-slate-400 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    ピンまとめ
+                  </button>
                 </div>
-                <div className="space-y-1">
-                  {(['es', 'js', 'hs', 'cs', 'ss'] as const).map((tp) => (
-                    <label key={tp} className="flex cursor-pointer items-center gap-2 py-0.5">
-                      <input
-                        type="checkbox"
-                        checked={visibleSchoolTypes.has(tp)}
-                        onChange={() => toggleSet(setVisibleSchoolTypes, tp)}
-                      />
-                      <span
-                        className="flex h-5 w-5 items-center justify-center rounded-full border-2 bg-white text-[10px] font-extrabold"
-                        style={{
-                          borderColor: SCHOOL_TYPE_META[tp].color,
-                          color: SCHOOL_TYPE_META[tp].color,
-                        }}
+                <div className="space-y-1.5">
+                  {(['es', 'js', 'hs', 'cs', 'ss'] as const).map((tp) => {
+                    const active = visibleSchoolTypes.has(tp);
+                    const meta = SCHOOL_TYPE_META[tp];
+                    const count = schools.filter(
+                      (s) =>
+                        s.school_type === tp &&
+                        visiblePrefs.has(s.pref_code) &&
+                        visibleOwners.has(s.owner_type),
+                    ).length;
+                    return (
+                      <button
+                        key={tp}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleSet(setVisibleSchoolTypes, tp)}
+                        style={active ? { borderColor: meta.color } : undefined}
+                        className={`flex w-full items-center gap-2 rounded-xl border-[1.5px] px-2.5 py-1.5 text-left transition ${
+                          active
+                            ? 'bg-white font-bold text-slate-900 shadow-2xs'
+                            : 'border-transparent bg-slate-100/65 font-semibold text-slate-400 hover:bg-slate-100'
+                        }`}
                       >
-                        {SCHOOL_TYPE_META[tp].short}
-                      </span>
-                      <span className="flex-1 font-semibold">{SCHOOL_TYPE_META[tp].label}</span>
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-500">
-                        {schools
-                          .filter(
-                            (s) =>
-                              s.school_type === tp &&
-                              visiblePrefs.has(s.pref_code) &&
-                              visibleOwners.has(s.owner_type),
-                          )
-                          .length.toLocaleString()}
-                      </span>
-                    </label>
-                  ))}
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 bg-white text-[10px] font-extrabold transition ${
+                            active ? 'opacity-100' : 'opacity-40'
+                          }`}
+                          style={{
+                            borderColor: meta.color,
+                            color: meta.color,
+                          }}
+                        >
+                          {meta.short}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">{meta.label}</span>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold tabular-nums ${
+                            active ? 'bg-slate-100 text-slate-600' : 'bg-slate-200/60 text-slate-400'
+                          }`}
+                        >
+                          {count.toLocaleString()}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="mt-2 grid grid-cols-3 gap-1.5 border-t border-dashed border-slate-200 pt-2">
-                  {(['pub', 'prv', 'nat'] as const).map((ow) => (
-                    <label
-                      key={ow}
-                      className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1 text-[11px] font-bold"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={visibleOwners.has(ow)}
-                        onChange={() => toggleSet(setVisibleOwners, ow)}
-                      />
-                      {OWNER_LABELS[ow]}
-                    </label>
-                  ))}
+                <div className="mt-2.5 grid grid-cols-3 gap-1.5 border-t border-dashed border-slate-200 pt-2">
+                  {(['pub', 'prv', 'nat'] as const).map((ow) => {
+                    const active = visibleOwners.has(ow);
+                    return (
+                      <button
+                        key={ow}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleSet(setVisibleOwners, ow)}
+                        className={`rounded-lg border-[1.5px] py-1.5 text-center text-[11px] transition ${
+                          active
+                            ? 'border-slate-800 bg-white font-bold text-slate-900 shadow-2xs'
+                            : 'border-transparent bg-slate-100/80 font-semibold text-slate-400 hover:bg-slate-100'
+                        }`}
+                      >
+                        {OWNER_LABELS[ow]}
+                      </button>
+                    );
+                  })}
                 </div>
               </section>
 
@@ -1004,23 +1089,24 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                     </button>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
-                    {PREF_ORDER.map((code) => (
-                      <label
-                        key={code}
-                        className={`flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] ${
-                          visiblePrefs.has(code)
-                            ? 'border-slate-400 bg-slate-900/5 font-bold text-slate-900'
-                            : 'border-slate-200 bg-white text-slate-500'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={visiblePrefs.has(code)}
-                          onChange={() => toggleSet(setVisiblePrefs, code)}
-                        />
-                        {PREF_META[code].name.replace('県', '')}
-                      </label>
-                    ))}
+                    {PREF_ORDER.map((code) => {
+                      const active = visiblePrefs.has(code);
+                      return (
+                        <button
+                          key={code}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleSet(setVisiblePrefs, code)}
+                          className={`rounded-lg border-[1.5px] px-2 py-1.5 text-center text-[11px] transition ${
+                            active
+                              ? 'border-slate-800 bg-white font-bold text-slate-900 shadow-2xs'
+                              : 'border-transparent bg-slate-100/80 font-medium text-slate-400 hover:bg-slate-100'
+                          }`}
+                        >
+                          {PREF_META[code].name.replace('県', '')}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </details>
@@ -1177,23 +1263,30 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                 <p className="mt-1 text-[11px] text-slate-500">
                   Excel編集のCSVをアップロードすると、サーバー側で座標変換してPostgreSQLへ保存し全員に即共有されます。
                 </p>
-                <div className="mt-2 flex gap-4 text-[11px] font-bold">
-                  <label className="inline-flex items-center gap-1">
-                    <input
-                      type="radio"
-                      checked={importMode === 'replace'}
-                      onChange={() => setImportMode('replace')}
-                    />
-                    置き換え
-                  </label>
-                  <label className="inline-flex items-center gap-1">
-                    <input
-                      type="radio"
-                      checked={importMode === 'append'}
-                      onChange={() => setImportMode('append')}
-                    />
-                    追加
-                  </label>
+                <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px]">
+                  {(
+                    [
+                      ['replace', '置き換え'],
+                      ['append', '追加'],
+                    ] as const
+                  ).map(([mode, label]) => {
+                    const active = importMode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setImportMode(mode)}
+                        className={`rounded-lg border-[1.5px] py-1.5 text-center transition ${
+                          active
+                            ? 'border-slate-800 bg-white font-bold text-slate-900 shadow-2xs'
+                            : 'border-transparent bg-slate-100/80 font-semibold text-slate-400 hover:bg-slate-100'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
                 </div>
                 <label className="mt-2.5 flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 hover:border-blue-500">
                   <Upload className="h-5 w-5 text-slate-400" />
