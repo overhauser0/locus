@@ -759,22 +759,6 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
             )}
           </div>
 
-          {/* KPI Strip */}
-          <div className="mt-2.5 grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200/80 bg-slate-100/80 py-1.5 text-center">
-            <div>
-              <div className="text-[10px] font-semibold text-slate-500">教室</div>
-              <div className="text-xs font-extrabold">{classrooms.length}</div>
-            </div>
-            <div>
-              <div className="text-[10px] font-semibold text-slate-500">他塾</div>
-              <div className="text-xs font-extrabold text-purple-700">{competitors.length}</div>
-            </div>
-            <div>
-              <div className="text-[10px] font-semibold text-slate-500">表示学校</div>
-              <div className="text-xs font-extrabold">{filteredSchools.length.toLocaleString()}</div>
-            </div>
-          </div>
-
           {/* Tabs */}
           <div className="mt-2.5 grid grid-cols-4 gap-1 rounded-xl bg-slate-900/5 p-1 text-[11.5px] font-bold">
             {(
@@ -1167,6 +1151,27 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
             </div>
           ) : (
             <div className="space-y-3">
+              {/* Data Summary KPI */}
+              <section className="rounded-xl border border-slate-200 bg-white p-3">
+                <h2 className="mb-2 font-extrabold text-slate-900">登録データ集計</h2>
+                <div className="grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200/80 bg-slate-50 py-2 text-center">
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-500">教室</div>
+                    <div className="text-sm font-extrabold text-slate-900">{classrooms.length}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-500">他塾</div>
+                    <div className="text-sm font-extrabold text-purple-700">{competitors.length}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-500">表示学校</div>
+                    <div className="text-sm font-extrabold text-slate-900">
+                      {filteredSchools.length.toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+              </section>
+
               <section className="rounded-xl border border-slate-200 bg-white p-3">
                 <h2 className="font-extrabold text-slate-900">教室CSV一括インポート（DB保存）</h2>
                 <p className="mt-1 text-[11px] text-slate-500">
