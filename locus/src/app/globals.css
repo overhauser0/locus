@@ -253,3 +253,23 @@ html, body {
 .marker-cluster-medium div { background-color: rgba(37, 99, 235, 0.9); color: #fff; font-weight: 800; }
 .marker-cluster-large { background-color: rgba(15, 23, 42, 0.2); }
 .marker-cluster-large div { background-color: rgba(15, 23, 42, 0.88); color: #fff; font-weight: 800; }
+
+/* Suppress iOS 26/27 standalone PWA top scroll-edge blur without obscuring map UI */
+.ios-pwa-blur-fix {
+  display: none;
+}
+@media (display-mode: standalone) {
+  .ios-pwa-blur-fix {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 12px;
+    z-index: 2147483647;
+    pointer-events: none;
+    background-color: #f1f5f9;
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+}

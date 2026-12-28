@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: 'Locus',
-    statusBarStyle: 'black-translucent',
+    statusBarStyle: 'default',
   },
 };
 
@@ -34,6 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="ja">
       <body className="bg-slate-100 text-slate-900 antialiased">
+        <div className="ios-pwa-blur-fix" aria-hidden="true" />
         <PwaRegister />
         {children}
       </body>
