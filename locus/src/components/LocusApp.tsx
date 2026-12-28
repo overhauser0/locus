@@ -624,7 +624,6 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
               </div>
               <div>
                 <h1 className="text-[15px] font-extrabold tracking-tight text-slate-900">Locus</h1>
-                <p className="text-[11px] text-slate-500">教室・小中高・競合分析</p>
               </div>
             </div>
             <div className="flex items-center gap-1">
