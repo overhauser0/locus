@@ -129,6 +129,9 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
 
   // Restore saved filter selections from localStorage on client mount
   useEffect(() => {
+    if (window.innerWidth < 768) {
+      setSidebarOpen(false);
+    }
     const saved = loadStoredFilters();
     if (saved) {
       setVisibleClsStatuses(new Set(saved.visibleClsStatuses));
@@ -142,6 +145,12 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
       setCircleTargets(new Set(saved.circleTargets));
     }
     setFiltersHydrated(true);
+  }, []);
+
+  const closeSidebarOnMobile = useCallback(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setSidebarOpen(false);
+    }
   }, []);
 
   // Persist filter selections whenever they change after hydration
@@ -387,7 +396,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-slate-100">
+    <div className="fixed inset-0 overflow-hidden bg-slate-100">
       <MapCanvas
         ref={mapRef}
         schools={schools}
@@ -482,118 +491,129 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
         }}
       />
 
-      {/* Top Floating Quickbar */}
+      {/* Top Floating Quickbar (single-row horizontal scroll on compact viewports) */}
       <div
-        className={`pointer-events-none absolute top-3.5 right-3.5 z-[820] flex flex-wrap items-center gap-2 transition-all ${
-          sidebarOpen ? 'left-[372px]' : 'left-3.5'
+        className={`pointer-events-none absolute top-3 right-3 z-[820] flex items-center gap-1.5 transition-all sm:top-3.5 sm:right-3.5 sm:gap-2 ${
+          sidebarOpen ? 'left-3 md:left-[372px]' : 'left-3 sm:left-3.5'
         }`}
       >
         {!sidebarOpen && (
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
-            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-3.5 py-2 text-xs font-bold text-slate-900 shadow-lg backdrop-blur-md hover:bg-white"
+            className="pointer-events-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/80 bg-white/95 px-3 py-2 text-xs font-bold text-slate-900 shadow-lg backdrop-blur-md hover:bg-white sm:px-3.5"
           >
             <Menu className="h-4 w-4" />
             メニュー
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => setSimMode((v) => !v)}
-          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition ${
-            simMode
-              ? 'border-green-700 bg-green-600 text-white'
-              : 'border-white/80 bg-white/90 text-slate-800 hover:bg-white'
-          }`}
-        >
-          <MapPin className="h-3.5 w-3.5" />
-          候補を仮置き
-        </button>
+        <div className="no-scrollbar pointer-events-auto flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto py-0.5 pr-1 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setSimMode((v) => !v)}
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition sm:px-3.5 ${
+              simMode
+                ? 'border-green-700 bg-green-600 text-white'
+                : 'border-white/80 bg-white/90 text-slate-800 hover:bg-white'
+            }`}
+          >
+            <MapPin className="h-3.5 w-3.5" />
+            候補を仮置き
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setUseClustering((v) => !v)}
-          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition ${
-            useClustering
-              ? 'border-slate-900 bg-slate-900 text-white'
-              : 'border-white/80 bg-white/90 text-slate-800 hover:bg-white'
-          }`}
-        >
-          <Share2 className="h-3.5 w-3.5" />
-          ピンまとめ：{useClustering ? 'ON' : 'OFF'}
-        </button>
+          <button
+            type="button"
+            onClick={() => setUseClustering((v) => !v)}
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition sm:px-3.5 ${
+              useClustering
+                ? 'border-slate-900 bg-slate-900 text-white'
+                : 'border-white/80 bg-white/90 text-slate-800 hover:bg-white'
+            }`}
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            ピンまとめ：{useClustering ? 'ON' : 'OFF'}
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setShowCircles((v) => !v)}
-          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition ${
-            showCircles
-              ? 'border-slate-900 bg-slate-900 text-white'
-              : 'border-white/80 bg-white/90 text-slate-800 hover:bg-white'
-          }`}
-        >
-          <CircleDot className="h-3.5 w-3.5" />
-          商圏円 {formatDistance(radiusMeters)}
-        </button>
+          <button
+            type="button"
+            onClick={() => setShowCircles((v) => !v)}
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition sm:px-3.5 ${
+              showCircles
+                ? 'border-slate-900 bg-slate-900 text-white'
+                : 'border-white/80 bg-white/90 text-slate-800 hover:bg-white'
+            }`}
+          >
+            <CircleDot className="h-3.5 w-3.5" />
+            商圏円 {formatDistance(radiusMeters)}
+          </button>
 
-        <button
-          type="button"
-          onClick={() => mapRef.current?.fitClassrooms()}
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md hover:bg-white"
-        >
-          <Maximize2 className="h-3.5 w-3.5" />
-          全教室表示
-        </button>
+          <button
+            type="button"
+            onClick={() => mapRef.current?.fitClassrooms()}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/80 bg-white/90 px-3 py-2 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md hover:bg-white sm:px-3.5"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+            全教室表示
+          </button>
 
-        <button
-          type="button"
-          onClick={handleLocateMe}
-          disabled={locating}
-          title="現在地を取得して地図を移動"
-          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition disabled:opacity-70 ${
-            userLocation
-              ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
-              : 'border-white/80 bg-white/90 text-slate-800 hover:bg-white'
-          }`}
-        >
-          {locating ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <LocateFixed className="h-3.5 w-3.5" />
-          )}
-          {locating ? '取得中...' : '現在地'}
-        </button>
+          <button
+            type="button"
+            onClick={() => setCompareOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/80 bg-white/90 px-3 py-2 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md hover:bg-white sm:px-3.5"
+          >
+            <Table2 className="h-3.5 w-3.5" />
+            商圏比較
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setCompareOpen(true)}
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md hover:bg-white"
-        >
-          <Table2 className="h-3.5 w-3.5" />
-          商圏比較
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setAiOpen(true)}
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-purple-700 bg-purple-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-lg transition hover:bg-purple-800"
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          AI他塾調査
-          {draftCompetitors.length > 0 && (
-            <span className="rounded-full bg-orange-400 px-1.5 py-0.2 text-[10px] font-black text-slate-950">
-              {draftCompetitors.length}
-            </span>
-          )}
-        </button>
+          <button
+            type="button"
+            onClick={() => setAiOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-purple-700 bg-purple-700 px-3 py-2 text-xs font-extrabold text-white shadow-lg transition hover:bg-purple-800 sm:px-3.5"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            AI他塾調査
+            {draftCompetitors.length > 0 && (
+              <span className="rounded-full bg-orange-400 px-1.5 py-0.2 text-[10px] font-black text-slate-950">
+                {draftCompetitors.length}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
+
+      {/* Bottom-Right Geolocation Icon Button (stacked cleanly above Leaflet zoom controls) */}
+      <button
+        type="button"
+        onClick={handleLocateMe}
+        disabled={locating}
+        aria-label="現在地を取得"
+        title="現在地を取得して地図を移動"
+        className={`absolute right-[calc(10px+env(safe-area-inset-right,0px))] bottom-[calc(122px+env(safe-area-inset-bottom,0px))] z-[830] flex h-9 w-9 items-center justify-center rounded-xl border shadow-lg backdrop-blur-md transition disabled:opacity-70 ${
+          userLocation
+            ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
+            : 'border-white/80 bg-white/95 text-slate-800 hover:bg-white'
+        }`}
+      >
+        {locating ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <LocateFixed className="h-4 w-4" />
+        )}
+      </button>
+
+      {/* Mobile Sidebar Backdrop */}
+      {sidebarOpen && (
+        <div
+          className="absolute inset-0 z-[890] bg-slate-900/20 backdrop-blur-[1px] md:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
       {/* Left Floating Glass Panel */}
       <aside
-        className={`absolute top-3.5 bottom-3.5 left-3.5 z-[900] flex w-[346px] max-w-[calc(100vw-28px)] flex-col overflow-hidden rounded-2xl border border-white/75 bg-white/90 shadow-2xl backdrop-blur-xl transition-transform duration-200 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-[380px]'
+        className={`absolute top-3 bottom-[calc(12px+env(safe-area-inset-bottom,0px))] left-3 z-[900] flex w-[min(346px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-white/75 bg-white/92 shadow-2xl backdrop-blur-xl transition-transform duration-200 sm:top-3.5 sm:bottom-[calc(14px+env(safe-area-inset-bottom,0px))] sm:left-3.5 ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-[calc(100%+24px)]'
         }`}
       >
         <div className="border-b border-slate-200/80 p-3.5 pb-2.5">
@@ -665,6 +685,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                     type="button"
                     onClick={() => {
                       setSearchOpen(false);
+                      closeSidebarOnMobile();
                       mapRef.current?.focusClassroom(c.id);
                     }}
                     className="flex w-full items-center gap-2 border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-blue-50"
@@ -687,6 +708,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                     type="button"
                     onClick={() => {
                       setSearchOpen(false);
+                      closeSidebarOnMobile();
                       mapRef.current?.focusCompetitor(c.id);
                     }}
                     className="flex w-full items-center gap-2 border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-purple-50"
@@ -701,6 +723,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                     type="button"
                     onClick={() => {
                       setSearchOpen(false);
+                      closeSidebarOnMobile();
                       mapRef.current?.focusSchool(s.id);
                     }}
                     className="flex w-full items-center gap-2 border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-blue-50"
@@ -715,6 +738,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                   type="button"
                   onClick={async () => {
                     setSearchOpen(false);
+                    closeSidebarOnMobile();
                     try {
                       const geo = await locusApi.geocode(searchQuery);
                       if (geo.found && geo.lat !== undefined && geo.lng !== undefined) {
@@ -1033,7 +1057,10 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
               {classrooms.map((c) => (
                 <div
                   key={c.id}
-                  onClick={() => mapRef.current?.focusClassroom(c.id)}
+                  onClick={() => {
+                    closeSidebarOnMobile();
+                    mapRef.current?.focusClassroom(c.id);
+                  }}
                   className="cursor-pointer rounded-xl border border-slate-200 bg-white p-2.5 hover:border-slate-400"
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -1101,7 +1128,10 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                 competitors.map((comp) => (
                   <div
                     key={comp.id}
-                    onClick={() => mapRef.current?.focusCompetitor(comp.id)}
+                    onClick={() => {
+                      closeSidebarOnMobile();
+                      mapRef.current?.focusCompetitor(comp.id);
+                    }}
                     className="cursor-pointer rounded-xl border border-slate-200 bg-white p-2.5 hover:border-purple-400"
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -1187,23 +1217,23 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
 
       {/* Viewport Limit Hint */}
       {viewportLimit.limited && !useClustering && (
-        <div className="absolute bottom-16 left-1/2 z-[845] flex -translate-x-1/2 items-center gap-3 rounded-full bg-slate-900/90 px-4 py-2 text-xs font-semibold text-white shadow-xl backdrop-blur-md">
+        <div className="absolute bottom-[calc(14px+env(safe-area-inset-bottom,0px))] left-1/2 z-[845] flex max-w-[calc(100vw-88px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl bg-slate-900/90 px-3.5 py-2 text-[11px] font-semibold text-white shadow-xl backdrop-blur-md sm:bottom-[calc(20px+env(safe-area-inset-bottom,0px))] sm:rounded-full sm:text-xs">
           <span>
             広域のため中央800校（範囲内 {viewportLimit.totalInView.toLocaleString()}校中）を表示中
           </span>
           <button
             type="button"
             onClick={() => setUseClustering(true)}
-            className="rounded-full border border-white/30 bg-white/15 px-2.5 py-0.5 text-[11px] font-bold"
+            className="shrink-0 rounded-full border border-white/30 bg-white/15 px-2.5 py-0.5 text-[11px] font-bold"
           >
             ピンまとめON
           </button>
         </div>
       )}
 
-      {/* Right Catchment Analysis Drawer */}
+      {/* Right Catchment Analysis Drawer (bottom sheet on mobile, right panel on md+) */}
       {drawerTarget && (
-        <aside className="absolute top-16 right-3.5 bottom-16 z-[860] flex w-[346px] max-w-[calc(100vw-28px)] flex-col overflow-hidden rounded-2xl border border-white/80 bg-white/95 shadow-2xl backdrop-blur-xl">
+        <aside className="absolute inset-x-2.5 bottom-[calc(10px+env(safe-area-inset-bottom,0px))] z-[860] flex max-h-[58%] flex-col overflow-hidden rounded-2xl border border-white/80 bg-white/95 shadow-2xl backdrop-blur-xl md:inset-x-auto md:top-16 md:right-3.5 md:bottom-[calc(14px+env(safe-area-inset-bottom,0px))] md:max-h-none md:w-[346px]">
           <div className="flex items-start justify-between border-b border-slate-200 px-3.5 py-3">
             <div className="min-w-0">
               {drawerTarget.badge !== '教室' && (
@@ -1444,12 +1474,12 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
 
       {/* Quick Gaccom URL Registration Bar */}
       {quickUrlSchool && (
-        <div className="fixed bottom-5 left-1/2 z-[1500] w-[620px] max-w-[calc(100vw-28px)] -translate-x-1/2 rounded-2xl border border-blue-300 bg-white/95 p-3 shadow-2xl backdrop-blur-lg">
+        <div className="fixed bottom-[calc(16px+env(safe-area-inset-bottom,0px))] left-1/2 z-[1500] w-[620px] max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-2xl border border-blue-300 bg-white/95 p-3 shadow-2xl backdrop-blur-lg">
           <form onSubmit={handleSaveQuickUrl} className="space-y-2">
             <div className="flex items-center gap-2 text-xs text-slate-600">
-              <span className="h-2 w-2 rounded-full bg-blue-600" />
-              <strong className="text-slate-900">{quickUrlSchool.name}</strong>
-              <span>のガッコムURLを登録（DB保存）</span>
+              <span className="h-2 w-2 shrink-0 rounded-full bg-blue-600" />
+              <strong className="truncate text-slate-900">{quickUrlSchool.name}</strong>
+              <span className="shrink-0">のガッコムURLを登録</span>
             </div>
             <div className="flex items-center gap-1.5">
               <input
@@ -1457,8 +1487,8 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                 required
                 value={quickUrlValue}
                 onChange={(e) => setQuickUrlValue(e.target.value)}
-                placeholder="コピーしたガッコムURLを貼付 (Ctrl+V)"
-                className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs outline-none focus:border-blue-600"
+                placeholder="コピーしたガッコムURLを貼付"
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs outline-none focus:border-blue-600"
               />
               <button
                 type="button"
@@ -1470,20 +1500,20 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                     showToast('入力欄に Ctrl+V で貼り付けてください');
                   }
                 }}
-                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold"
+                className="shrink-0 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold"
               >
                 貼付
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+                className="shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
               >
                 登録
               </button>
               <button
                 type="button"
                 onClick={() => setQuickUrlSchool(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+                className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1556,7 +1586,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-6 left-1/2 z-[3000] -translate-x-1/2 rounded-full bg-slate-900/95 px-5 py-2.5 text-xs font-bold text-white shadow-xl">
+        <div className="fixed bottom-[calc(20px+env(safe-area-inset-bottom,0px))] left-1/2 z-[3000] max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-full bg-slate-900/95 px-5 py-2.5 text-center text-xs font-bold text-white shadow-xl">
           {toast}
         </div>
       )}

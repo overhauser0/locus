@@ -37,7 +37,7 @@ export default function LoginGate() {
 
   if (!checked) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-slate-100">
+      <div className="fixed inset-0 flex items-center justify-center bg-slate-100">
         <div className="text-sm font-semibold text-slate-500">Locus を読み込み中...</div>
       </div>
     );
@@ -48,7 +48,7 @@ export default function LoginGate() {
   }
 
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-gradient-to-br from-slate-100 via-slate-50 to-amber-50 p-4">
+    <div className="fixed inset-0 flex items-center justify-center overflow-y-auto bg-gradient-to-br from-slate-100 via-slate-50 to-amber-50 p-4">
       <div className="w-full max-w-sm rounded-2xl border border-slate-200/80 bg-white/90 p-7 shadow-xl backdrop-blur-xl">
         <div className="mb-6 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-yellow-400 to-amber-500 text-white shadow-md shadow-amber-500/30">
