@@ -7,6 +7,9 @@ export const listClassrooms = async (): Promise<ClassroomRow[]> =>
 export const findClassroomById = async (id: string): Promise<ClassroomRow | undefined> =>
   db.selectFrom('classrooms').selectAll().where('id', '=', id).executeTakeFirst();
 
+export const findClassroomByName = async (name: string): Promise<ClassroomRow | undefined> =>
+  db.selectFrom('classrooms').selectAll().where('name', 'ilike', name.trim()).executeTakeFirst();
+
 export const createClassroom = async (data: NewClassroom): Promise<ClassroomRow> =>
   db.insertInto('classrooms').values(data).returningAll().executeTakeFirstOrThrow();
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { extractMcpApiKey, getExpectedMcpApiKey } from './auth';
-import { isMcpWriteEnabled } from './server';
+import { createMcpRouter, isMcpWriteEnabled } from './server';
 import { competitorCreateSchema, schoolNotePatchSchema } from '../models/schemas';
 import { parseGaccomStudentsHtml } from '../services/school-students.service';
 
@@ -32,6 +32,63 @@ describe('locus-server MCP auth, Zod schemas & Gaccom parser', () => {
     expect(isMcpWriteEnabled()).toBe(false);
     process.env.MCP_ALLOW_WRITE = 'true';
     expect(isMcpWriteEnabled()).toBe(true);
+  });
+
+  it('exposes read-only tools by default and full CRUD tools when MCP_ALLOW_WRITE=true', async () => {
+    process.env.MCP_API_KEY = 'test-secret';
+    const router = createMcpRouter();
+
+    const listTools = async () => {
+      const res = await router.request('/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          Authorization: 'Bearer test-secret',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { result?: { tools?: Array<{ name: string }> } };
+      return (body.result?.tools ?? []).map((t) => t.name);
+    };
+
+    delete process.env.MCP_ALLOW_WRITE;
+    const readOnlyTools = await listTools();
+    expect(readOnlyTools).toEqual(
+      expect.arrayContaining([
+        'search_schools',
+        'list_classrooms',
+        'get_classroom',
+        'list_competitors',
+        'get_competitor',
+        'analyze_catchment',
+      ]),
+    );
+    expect(readOnlyTools).not.toContain('create_classroom');
+    expect(readOnlyTools).not.toContain('delete_classroom');
+
+    process.env.MCP_ALLOW_WRITE = 'true';
+    const allTools = await listTools();
+    expect(allTools).toEqual(
+      expect.arrayContaining([
+        'search_schools',
+        'list_classrooms',
+        'get_classroom',
+        'create_classroom',
+        'update_classroom',
+        'delete_classroom',
+        'list_competitors',
+        'get_competitor',
+        'create_competitor',
+        'upsert_competitor_draft',
+        'update_competitor',
+        'delete_competitor',
+        'analyze_catchment',
+        'update_school_note',
+        'research_school_students',
+      ]),
+    );
   });
 
   it('validates competitor and school note payloads cleanly', () => {

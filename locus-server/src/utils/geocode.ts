@@ -6,12 +6,9 @@ export interface GeocodeResult {
   title?: string;
 }
 
-export const geocodeAddressGsi = async (query: string): Promise<GeocodeResult | null> => {
-  const q = query.trim();
-  if (!q) return null;
-
+const fetchGsiGeocode = async (query: string): Promise<GeocodeResult | null> => {
   try {
-    const res = await fetch(GSI_GEOCODE_URL + encodeURIComponent(q), {
+    const res = await fetch(GSI_GEOCODE_URL + encodeURIComponent(query), {
       headers: { 'User-Agent': 'LocusServer/0.1' },
     });
     if (!res.ok) return null;
@@ -30,5 +27,21 @@ export const geocodeAddressGsi = async (query: string): Promise<GeocodeResult | 
   } catch (err) {
     console.warn('[Geocode] GSI request failed:', err);
   }
+  return null;
+};
+
+export const geocodeAddressGsi = async (query: string): Promise<GeocodeResult | null> => {
+  const q = query.trim();
+  if (!q) return null;
+
+  const exact = await fetchGsiGeocode(q);
+  if (exact) return exact;
+
+  // Fallback: strip building name / floor suffix after first space (half-width or full-width)
+  const stripped = q.split(/[\s\u3000]+/)[0]?.trim();
+  if (stripped && stripped !== q) {
+    return fetchGsiGeocode(stripped);
+  }
+
   return null;
 };
