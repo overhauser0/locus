@@ -34,7 +34,7 @@ export const getCatchment = async (c: Context) => {
     if (cls.status === '教室' && (!nearestActive || dist < nearestActive.meters)) {
       nearestActive = { name: cls.name, meters: dist };
     }
-    if (cls.status === '閉店' && (!nearestClosed || dist < nearestClosed.meters)) {
+    if (cls.status === '閉校' && (!nearestClosed || dist < nearestClosed.meters)) {
       nearestClosed = { name: cls.name, meters: dist };
     }
   }
@@ -121,7 +121,7 @@ export const getComparison = async (c: Context) => {
         nearActMeters = dist;
         nearActName = otherCls.name;
       }
-      if (otherCls.status === '閉店' && (nearClsMeters === null || dist < nearClsMeters)) {
+      if (otherCls.status === '閉校' && (nearClsMeters === null || dist < nearClsMeters)) {
         nearClsMeters = dist;
         nearClsName = otherCls.name;
       }

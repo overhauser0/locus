@@ -17,7 +17,7 @@ export const schoolNotePatchSchema = z.object({
 
 export const classroomCreateSchema = z.object({
   name: z.string().trim().min(1).max(200),
-  status: z.enum(['教室', '候補', '閉店']).default('教室'),
+  status: z.enum(['教室', '候補', '閉校']).default('教室'),
   address: z.string().trim().max(400).default(''),
   memo: z.string().trim().max(2000).default(''),
   lat: z.number().min(-90).max(90),

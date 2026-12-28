@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   CircleDot,
   Loader2,
+  LocateFixed,
   LogOut,
   MapPin,
   Maximize2,
@@ -44,6 +45,7 @@ import {
   PREF_ORDER,
   saveStoredFilters,
 } from '@/lib/filter-storage';
+import { requestCurrentPosition, type UserLocation } from '@/lib/geolocation';
 import type { MapCanvasHandle } from './MapCanvas';
 import CompareModal from './CompareModal';
 import AiResearchModal from './AiResearchModal';
@@ -67,7 +69,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
   // Filters
   const [filtersHydrated, setFiltersHydrated] = useState(false);
   const [visibleClsStatuses, setVisibleClsStatuses] = useState<Set<ClassroomStatus>>(
-    () => new Set(['教室', '候補', '閉店']),
+    () => new Set(['教室', '候補', '閉校']),
   );
   const [visibleCompStatuses, setVisibleCompStatuses] = useState<Set<CompetitorStatus>>(
     () => new Set(['active', 'ai_draft']),
@@ -89,6 +91,8 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
   );
   const [simMode, setSimMode] = useState(false);
   const [simPoint, setSimPoint] = useState<{ lat: number; lng: number } | null>(null);
+  const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
+  const [locating, setLocating] = useState(false);
   const [viewportLimit, setViewportLimit] = useState({ limited: false, totalInView: 0 });
 
   // Analysis Drawer
@@ -171,6 +175,24 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
   }, []);
+
+  const handleLocateMe = useCallback(async () => {
+    if (locating) return;
+    setLocating(true);
+    try {
+      const loc = await requestCurrentPosition();
+      setUserLocation(loc);
+      mapRef.current?.flyTo(loc.lat, loc.lng, 15);
+      const accuracyText = Number.isFinite(loc.accuracy)
+        ? `（誤差 約${Math.round(loc.accuracy)}m）`
+        : '';
+      showToast(`現在地へ移動しました${accuracyText}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '現在地の取得に失敗しました');
+    } finally {
+      setLocating(false);
+    }
+  }, [locating, showToast]);
 
   const loadAllData = useCallback(async () => {
     const [schRes, clsRes, compRes] = await Promise.all([
@@ -381,6 +403,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
         circleTargets={circleTargets}
         simMode={simMode}
         simPoint={simPoint}
+        userLocation={userLocation}
         researchingSchoolIds={researchingSchoolIds}
         onMapClickForSim={(lat, lng) => {
           setSimPoint({ lat, lng });
@@ -435,6 +458,27 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
           await locusApi.rejectCompetitor(id);
           await loadAllData();
           showToast('AI候補を却下しました');
+        }}
+        onAnalyzeUserLocation={(lat, lng) => {
+          setDrawerTarget({
+            title: '現在地',
+            sub: `${lat.toFixed(5)}, ${lng.toFixed(5)} ／ 半径 ${formatDistance(radiusMeters)}`,
+            badge: '現在地',
+            lat,
+            lng,
+            isSim: false,
+          });
+        }}
+        onRegisterCandidateAtLocation={(lat, lng) => {
+          setClsModal({
+            open: true,
+            editing: null,
+            preset: { status: '候補', lat, lng },
+          });
+        }}
+        onClearUserLocation={() => {
+          setUserLocation(null);
+          showToast('現在地ピンを消去しました');
         }}
       />
 
@@ -501,6 +545,25 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
         >
           <Maximize2 className="h-3.5 w-3.5" />
           全教室表示
+        </button>
+
+        <button
+          type="button"
+          onClick={handleLocateMe}
+          disabled={locating}
+          title="現在地を取得して地図を移動"
+          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition disabled:opacity-70 ${
+            userLocation
+              ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
+              : 'border-white/80 bg-white/90 text-slate-800 hover:bg-white'
+          }`}
+        >
+          {locating ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <LocateFixed className="h-3.5 w-3.5" />
+          )}
+          {locating ? '取得中...' : '現在地'}
         </button>
 
         <button
@@ -731,7 +794,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                   </button>
                 </div>
                 <div className="space-y-1">
-                  {(['教室', '候補', '閉店'] as const).map((st) => (
+                  {(['教室', '候補', '閉校'] as const).map((st) => (
                     <label key={st} className="flex cursor-pointer items-center gap-2 py-0.5">
                       <input
                         type="checkbox"
@@ -823,7 +886,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                 </div>
                 <div className="mt-2 flex items-center gap-3 border-t border-dashed border-slate-200 pt-2 text-[11px]">
                   <span className="text-slate-500">対象:</span>
-                  {(['教室', '候補', '閉店'] as const).map((st) => (
+                  {(['教室', '候補', '閉校'] as const).map((st) => (
                     <label key={st} className="inline-flex cursor-pointer items-center gap-1 font-semibold">
                       <input
                         type="checkbox"
@@ -974,7 +1037,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                   className="cursor-pointer rounded-xl border border-slate-200 bg-white p-2.5 hover:border-slate-400"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
                       <span
                         className={`h-2.5 w-2.5 shrink-0 rounded-full ${
                           c.status === '教室'
@@ -984,10 +1047,10 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                               : 'bg-slate-500'
                         }`}
                       />
-                      <span className="truncate font-extrabold text-slate-900">{c.name}</span>
+                      <span className="min-w-0 truncate font-extrabold text-slate-900">{c.name}</span>
                       {c.status !== '教室' && (
                         <span
-                          className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold text-white ${
+                          className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[9.5px] font-bold text-white ${
                             c.status === '候補' ? 'bg-green-600' : 'bg-slate-500'
                           }`}
                         >
@@ -1001,7 +1064,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                         e.stopPropagation();
                         setClsModal({ open: true, editing: c });
                       }}
-                      className="rounded border border-slate-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-600"
+                      className="shrink-0 whitespace-nowrap rounded border border-slate-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-600"
                     >
                       編集
                     </button>
@@ -1042,9 +1105,9 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                     className="cursor-pointer rounded-xl border border-slate-200 bg-white p-2.5 hover:border-purple-400"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5">
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         <span
-                          className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold text-white ${
+                          className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold text-white ${
                             comp.status === 'ai_draft'
                               ? 'bg-orange-500'
                               : comp.status === 'active'
@@ -1054,7 +1117,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                         >
                           {comp.status === 'ai_draft' ? 'AI' : comp.style}
                         </span>
-                        <span className="truncate font-extrabold text-slate-900">{comp.name}</span>
+                        <span className="min-w-0 truncate font-extrabold text-slate-900">{comp.name}</span>
                       </div>
                       <button
                         type="button"
@@ -1062,7 +1125,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                           e.stopPropagation();
                           setCompModal({ open: true, editing: comp });
                         }}
-                        className="rounded border border-slate-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-600"
+                        className="shrink-0 whitespace-nowrap rounded border border-slate-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-600"
                       >
                         編集
                       </button>
@@ -1148,9 +1211,11 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                   className={`mb-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white ${
                     drawerTarget.badge === '候補'
                       ? 'bg-green-600'
-                      : drawerTarget.badge === '閉店'
+                      : drawerTarget.badge === '閉校'
                         ? 'bg-slate-500'
-                        : 'bg-sky-600'
+                        : drawerTarget.badge === '現在地'
+                          ? 'bg-blue-600'
+                          : 'bg-sky-600'
                   }`}
                 >
                   {drawerTarget.badge}
@@ -1356,14 +1421,14 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
                     onClick={() => mapRef.current?.focusCompetitor(comp.id)}
                     className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 hover:border-purple-400"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-bold text-slate-900">{comp.name}</div>
                       <div className="text-[10.5px] text-slate-500">
                         {comp.style}・直線 {formatDistanceExact(dist)}
                       </div>
                     </div>
                     <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white ${
+                      className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white ${
                         comp.status === 'ai_draft' ? 'bg-orange-500' : 'bg-purple-600'
                       }`}
                     >

@@ -112,8 +112,8 @@ export default function CompareModal({
         '他塾(AI未承認)',
         '最寄り教室',
         '最寄り教室距離(km)',
-        '最寄り閉店',
-        '最寄り閉店距離(km)',
+        '最寄り閉校',
+        '最寄り閉校距離(km)',
         'メモ',
       ],
       sortedRows.map((r) => [
@@ -195,7 +195,7 @@ export default function CompareModal({
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-2.5">
           <div className="flex gap-1.5">
-            {(['all', '教室', '候補', '閉店'] as const).map((st) => (
+            {(['all', '教室', '候補', '閉校'] as const).map((st) => (
               <button
                 key={st}
                 type="button"
@@ -237,7 +237,7 @@ export default function CompareModal({
                   {th('total_students', '生徒数計')}
                   {th('competitor_active', '他塾')}
                   {th('nearest_classroom_meters', '最寄り教室')}
-                  {th('nearest_closed_meters', '最寄り閉店')}
+                  {th('nearest_closed_meters', '最寄り閉校')}
                 </tr>
               </thead>
               <tbody>

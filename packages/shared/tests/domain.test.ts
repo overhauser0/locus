@@ -21,7 +21,8 @@ describe('@locus/shared domain & security helpers', () => {
     expect(normalizeClassroomStatus('教室')).toBe('教室');
     expect(normalizeClassroomStatus('出店候補')).toBe('候補');
     expect(normalizeClassroomStatus('候補')).toBe('候補');
-    expect(normalizeClassroomStatus('閉店')).toBe('閉店');
+    expect(normalizeClassroomStatus('閉校')).toBe('閉校');
+    expect(normalizeClassroomStatus('撤退')).toBe('閉校');
   });
 
   it('normalizes competitor styles', () => {

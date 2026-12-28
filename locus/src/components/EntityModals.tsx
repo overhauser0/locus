@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2, Sparkles, X } from 'lucide-react';
+import { Loader2, LocateFixed, Sparkles, X } from 'lucide-react';
 import {
   buildGaccomSearchUrl,
   formatStudentCountLabel,
@@ -16,6 +16,7 @@ import {
   type School,
 } from '@locus/shared';
 import { locusApi } from '@/lib/api';
+import { requestCurrentPosition } from '@/lib/geolocation';
 
 /* ==================== Classroom Add/Edit Modal ==================== */
 export function ClassroomModal({
@@ -38,6 +39,7 @@ export function ClassroomModal({
   const [lng, setLng] = useState('');
   const [memo, setMemo] = useState('');
   const [geoMsg, setGeoMsg] = useState('');
+  const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -52,6 +54,22 @@ export function ClassroomModal({
   }, [open, editing, preset]);
 
   if (!open) return null;
+
+  const handleUseCurrentLocation = async () => {
+    if (locating) return;
+    setLocating(true);
+    setGeoMsg('現在地を取得中...');
+    try {
+      const loc = await requestCurrentPosition();
+      setLat(loc.lat.toFixed(5));
+      setLng(loc.lng.toFixed(5));
+      setGeoMsg(`現在地を設定しました（誤差 約${Math.round(loc.accuracy)}m）`);
+    } catch (err) {
+      setGeoMsg(err instanceof Error ? err.message : '現在地の取得に失敗しました');
+    } finally {
+      setLocating(false);
+    }
+  };
 
   const handleGeocode = async () => {
     if (!address.trim()) {
@@ -134,7 +152,7 @@ export function ClassroomModal({
             >
               <option value="教室">教室（黄色ピン）</option>
               <option value="候補">候補（緑ピン）</option>
-              <option value="閉店">閉店（グレーピン）</option>
+              <option value="閉校">閉校（グレーピン）</option>
             </select>
           </div>
           <div>
@@ -143,14 +161,28 @@ export function ClassroomModal({
               <input
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                className="flex-1 rounded-lg border border-slate-300 px-3 py-2"
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2"
               />
               <button
                 type="button"
                 onClick={handleGeocode}
-                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 font-bold hover:bg-slate-100"
+                className="shrink-0 whitespace-nowrap rounded-lg border border-slate-300 bg-slate-50 px-2.5 font-bold hover:bg-slate-100"
               >
                 座標取得
+              </button>
+              <button
+                type="button"
+                onClick={handleUseCurrentLocation}
+                disabled={locating}
+                title="現在地の緯度・経度を入力"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-2.5 font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-60"
+              >
+                {locating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <LocateFixed className="h-3.5 w-3.5" />
+                )}
+                現在地
               </button>
             </div>
             {geoMsg && <p className="mt-1 text-[11px] text-slate-500">{geoMsg}</p>}
@@ -226,6 +258,7 @@ export function CompetitorModal({
   const [lng, setLng] = useState('');
   const [memo, setMemo] = useState('');
   const [geoMsg, setGeoMsg] = useState('');
+  const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -243,6 +276,22 @@ export function CompetitorModal({
   }, [open, editing]);
 
   if (!open) return null;
+
+  const handleUseCurrentLocation = async () => {
+    if (locating) return;
+    setLocating(true);
+    setGeoMsg('現在地を取得中...');
+    try {
+      const loc = await requestCurrentPosition();
+      setLat(loc.lat.toFixed(5));
+      setLng(loc.lng.toFixed(5));
+      setGeoMsg(`現在地を設定しました（誤差 約${Math.round(loc.accuracy)}m）`);
+    } catch (err) {
+      setGeoMsg(err instanceof Error ? err.message : '現在地の取得に失敗しました');
+    } finally {
+      setLocating(false);
+    }
+  };
 
   const handleGeocode = async () => {
     if (!address.trim()) return;
@@ -359,14 +408,28 @@ export function CompetitorModal({
               <input
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                className="flex-1 rounded-lg border border-slate-300 px-3 py-2"
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2"
               />
               <button
                 type="button"
                 onClick={handleGeocode}
-                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 font-bold"
+                className="shrink-0 whitespace-nowrap rounded-lg border border-slate-300 bg-slate-50 px-2.5 font-bold hover:bg-slate-100"
               >
                 座標取得
+              </button>
+              <button
+                type="button"
+                onClick={handleUseCurrentLocation}
+                disabled={locating}
+                title="現在地の緯度・経度を入力"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-2.5 font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-60"
+              >
+                {locating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <LocateFixed className="h-3.5 w-3.5" />
+                )}
+                現在地
               </button>
             </div>
             {geoMsg && <p className="mt-1 text-[11px] text-slate-500">{geoMsg}</p>}

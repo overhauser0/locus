@@ -23,7 +23,7 @@ export const PREF_ORDER: readonly string[] = [
   '37',
 ];
 
-const VALID_CLS_STATUSES = new Set<ClassroomStatus>(['教室', '候補', '閉店']);
+const VALID_CLS_STATUSES = new Set<ClassroomStatus>(['教室', '候補', '閉校']);
 const VALID_COMP_STATUSES = new Set<CompetitorStatus>(['active', 'ai_draft', 'closed']);
 const VALID_SCHOOL_TYPES = new Set<SchoolType>(['es', 'js', 'hs', 'cs', 'ss']);
 const VALID_OWNERS = new Set<OwnerType>(['pub', 'prv', 'nat']);
@@ -43,7 +43,7 @@ export interface PersistedFilterState {
 }
 
 export const createDefaultFilterState = (): PersistedFilterState => ({
-  visibleClsStatuses: ['教室', '候補', '閉店'],
+  visibleClsStatuses: ['教室', '候補', '閉校'],
   visibleCompStatuses: ['active', 'ai_draft'],
   visibleSchoolTypes: ['es', 'js', 'hs', 'cs', 'ss'],
   visibleOwners: ['pub', 'prv', 'nat'],
@@ -53,6 +53,22 @@ export const createDefaultFilterState = (): PersistedFilterState => ({
   radiusMeters: 2000,
   circleTargets: ['教室', '候補'],
 });
+
+const sanitizeClsStatusArray = (
+  raw: unknown,
+  fallback: ClassroomStatus[],
+): ClassroomStatus[] => {
+  if (!Array.isArray(raw)) return fallback;
+  const deduped = new Set<ClassroomStatus>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const normalized = item.startsWith('閉') ? '閉校' : item;
+    if (VALID_CLS_STATUSES.has(normalized as ClassroomStatus)) {
+      deduped.add(normalized as ClassroomStatus);
+    }
+  }
+  return Array.from(deduped);
+};
 
 const sanitizeArray = <T extends string>(
   raw: unknown,
@@ -84,9 +100,8 @@ export const parseStoredFilters = (raw: string | null): PersistedFilterState | n
   const defaults = createDefaultFilterState();
 
   return {
-    visibleClsStatuses: sanitizeArray(
+    visibleClsStatuses: sanitizeClsStatusArray(
       obj.visibleClsStatuses,
-      VALID_CLS_STATUSES,
       defaults.visibleClsStatuses,
     ),
     visibleCompStatuses: sanitizeArray(
@@ -108,9 +123,8 @@ export const parseStoredFilters = (raw: string | null): PersistedFilterState | n
       typeof obj.radiusMeters === 'number' && VALID_RADII.has(obj.radiusMeters)
         ? obj.radiusMeters
         : defaults.radiusMeters,
-    circleTargets: sanitizeArray(
+    circleTargets: sanitizeClsStatusArray(
       obj.circleTargets,
-      VALID_CLS_STATUSES,
       defaults.circleTargets,
     ),
   };

@@ -266,14 +266,14 @@ export default function AiResearchModal({
                         onFocusCompetitor(comp.id);
                       }}
                     >
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-extrabold text-white">
                           AI検出
                         </span>
-                        <span className="truncate text-xs font-extrabold text-slate-900">
+                        <span className="min-w-0 truncate text-xs font-extrabold text-slate-900">
                           {comp.name}
                         </span>
-                        <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                        <span className="shrink-0 whitespace-nowrap rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
                           {comp.style}
                         </span>
                       </div>
@@ -282,11 +282,11 @@ export default function AiResearchModal({
                         {comp.memo ? ` — ${comp.memo}` : ''}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleApprove(comp.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-green-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-green-700"
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-green-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-green-700"
                       >
                         <Check className="h-3.5 w-3.5" />
                         確定
@@ -294,7 +294,7 @@ export default function AiResearchModal({
                       <button
                         type="button"
                         onClick={() => handleReject(comp.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
                       >
                         <XCircle className="h-3.5 w-3.5" />
                         却下

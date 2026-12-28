@@ -22,6 +22,7 @@ import {
   type School,
   type SchoolType,
 } from '@locus/shared';
+import type { UserLocation } from '@/lib/geolocation';
 
 const MAX_PLAIN_MARKERS = 800;
 
@@ -31,7 +32,7 @@ const CLS_PIN_STYLE: Record<
 > = {
   教室: { fill: '#eab308', stroke: '#a16207', circle: '#ca8a04', dashArray: null },
   候補: { fill: '#16a34a', stroke: '#15803d', circle: '#16a34a', dashArray: '6 5' },
-  閉店: { fill: '#64748b', stroke: '#334155', circle: '#64748b', dashArray: '3 5' },
+  閉校: { fill: '#64748b', stroke: '#334155', circle: '#64748b', dashArray: '3 5' },
   仮置き: { fill: '#0284c7', stroke: '#0369a1', circle: '#0284c7', dashArray: '6 5' },
 };
 
@@ -100,6 +101,7 @@ interface MapCanvasProps {
   circleTargets: Set<ClassroomStatus>;
   simMode: boolean;
   simPoint: { lat: number; lng: number } | null;
+  userLocation: UserLocation | null;
   researchingSchoolIds: Set<string>;
   onMapClickForSim: (lat: number, lng: number) => void;
   onViewportLimitChange: (info: { limited: boolean; totalInView: number }) => void;
@@ -111,6 +113,9 @@ interface MapCanvasProps {
   onEditCompetitor: (id: string) => void;
   onApproveCompetitor: (id: string) => void;
   onRejectCompetitor: (id: string) => void;
+  onAnalyzeUserLocation: (lat: number, lng: number) => void;
+  onRegisterCandidateAtLocation: (lat: number, lng: number) => void;
+  onClearUserLocation: () => void;
 }
 
 declare global {
@@ -125,6 +130,9 @@ declare global {
       editCompetitor: (id: string) => void;
       approveCompetitor: (id: string) => void;
       rejectCompetitor: (id: string) => void;
+      analyzeUserLocation: (lat: number, lng: number) => void;
+      registerCandidateAtLocation: (lat: number, lng: number) => void;
+      clearUserLocation: () => void;
     };
   }
 }
@@ -138,6 +146,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
   const competitorLayerRef = useRef<L.LayerGroup | null>(null);
   const circleLayerRef = useRef<L.LayerGroup | null>(null);
   const simLayerRef = useRef<L.LayerGroup | null>(null);
+  const userLocLayerRef = useRef<L.LayerGroup | null>(null);
 
   const schoolMarkersRef = useRef<Map<string, L.Marker>>(new Map());
   const clsMarkersRef = useRef<Map<string, L.Marker>>(new Map());
@@ -343,6 +352,64 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
     `;
   };
 
+  const buildUserLocationPopup = (loc: UserLocation) => {
+    const { schools, radiusMeters, visibleOwners, competitors } = propsRef.current;
+    const degLat = radiusMeters / 111000 + 0.01;
+    const degLng = radiusMeters / (111000 * Math.cos((loc.lat * Math.PI) / 180)) + 0.01;
+    let es = 0, js = 0, hs = 0, other = 0, compCount = 0;
+
+    for (const s of schools) {
+      if (!visibleOwners.has(s.owner_type)) continue;
+      if (Math.abs(s.lat - loc.lat) > degLat || Math.abs(s.lng - loc.lng) > degLng) continue;
+      if (haversineMeters(loc.lat, loc.lng, s.lat, s.lng) <= radiusMeters) {
+        if (s.school_type === 'es') es++;
+        else if (s.school_type === 'js') js++;
+        else if (s.school_type === 'hs') hs++;
+        else other++;
+      }
+    }
+    for (const comp of competitors) {
+      if (comp.status !== 'active' && comp.status !== 'ai_draft') continue;
+      if (Math.abs(comp.lat - loc.lat) > degLat || Math.abs(comp.lng - loc.lng) > degLng) continue;
+      if (haversineMeters(loc.lat, loc.lng, comp.lat, comp.lng) <= radiusMeters) compCount++;
+    }
+    const total = es + js + hs + other;
+    const accuracyLabel = Number.isFinite(loc.accuracy)
+      ? ` ／ 誤差 約${Math.round(loc.accuracy)}m`
+      : '';
+
+    return `
+      <div>
+        <div class="popup-header-row">
+          <div style="flex:1;min-width:0;">
+            <span style="display:inline-block;font-size:10px;font-weight:800;padding:2px 7px;border-radius:99px;color:#fff;background:#2563eb;margin-bottom:4px;">現在地</span>
+            <h3 style="margin:0;font-size:14.5px;font-weight:800;color:#0f172a;">現在地</h3>
+          </div>
+          <div class="popup-icon-actions">
+            <a class="popup-icon-btn map-btn" href="${escHtml(getGoogleMapsCoordUrl(loc.lat, loc.lng))}" target="_blank" rel="noopener noreferrer" title="Googleマップで開く（座標）">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+            </a>
+            <button type="button" class="popup-icon-btn close-btn" onclick="window.__locusMap.closePopup()" title="閉じる">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>
+        <p style="margin:2px 0 8px;font-size:11.5px;color:#64748b;">${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}${accuracyLabel}</p>
+        <div style="font-size:11.5px;background:#eff6ff;border:1px solid #bfdbfe;padding:7px 9px;border-radius:9px;margin-bottom:9px;color:#1e3a8a;">
+          <strong>半径 ${formatDistance(radiusMeters)} 内：学校 ${total}校 ／ 他塾 ${compCount}校</strong><br>
+          小 ${es}校 ／ 中 ${js}校 ／ 高 ${hs}校${other ? ` ／ 義・等 ${other}校` : ''}
+        </div>
+        <button type="button" onclick="window.__locusMap.analyzeUserLocation(${loc.lat}, ${loc.lng})" style="width:100%;border:none;background:#0f172a;color:#fff;font-weight:700;font-size:12px;padding:8px 12px;border-radius:9px;cursor:pointer;margin-bottom:6px;">
+          圏内の学校・他塾を見る
+        </button>
+        <div style="display:flex;gap:6px;">
+          <button type="button" onclick="window.__locusMap.registerCandidateAtLocation(${loc.lat}, ${loc.lng})" style="flex:1;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:11.5px;padding:7px 8px;border-radius:8px;cursor:pointer;">候補として登録</button>
+          <button type="button" onclick="window.__locusMap.clearUserLocation()" style="border:1px solid #cbd5e1;background:#fff;color:#475569;font-weight:700;font-size:11.5px;padding:7px 10px;border-radius:8px;cursor:pointer;">消去</button>
+        </div>
+      </div>
+    `;
+  };
+
   const renderPlainViewportSchools = () => {
     const map = mapRef.current;
     const plain = plainLayerRef.current;
@@ -441,7 +508,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
       cls: {
         教室: buildClassroomSvgIcon('教室'),
         候補: buildClassroomSvgIcon('候補'),
-        閉店: buildClassroomSvgIcon('閉店'),
+        閉校: buildClassroomSvgIcon('閉校'),
         仮置き: buildClassroomSvgIcon('仮置き'),
       },
       comp: {
@@ -488,6 +555,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
     const comps = L.layerGroup().addTo(map);
     const cls = L.layerGroup().addTo(map);
     const sim = L.layerGroup().addTo(map);
+    const userLoc = L.layerGroup().addTo(map);
 
     map.addLayer(cluster);
     mapRef.current = map;
@@ -497,6 +565,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
     competitorLayerRef.current = comps;
     classroomLayerRef.current = cls;
     simLayerRef.current = sim;
+    userLocLayerRef.current = userLoc;
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       if (propsRef.current.simMode) {
@@ -521,6 +590,10 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
       editCompetitor: (id) => propsRef.current.onEditCompetitor(id),
       approveCompetitor: (id) => propsRef.current.onApproveCompetitor(id),
       rejectCompetitor: (id) => propsRef.current.onRejectCompetitor(id),
+      analyzeUserLocation: (lat, lng) => propsRef.current.onAnalyzeUserLocation(lat, lng),
+      registerCandidateAtLocation: (lat, lng) =>
+        propsRef.current.onRegisterCandidateAtLocation(lat, lng),
+      clearUserLocation: () => propsRef.current.onClearUserLocation(),
     };
 
     return () => {
@@ -707,6 +780,41 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
       title: '候補（仮置き）',
     }).addTo(sim);
   }, [props.simPoint, props.radiusMeters]);
+
+  // Re-render Current User Location Pin & Accuracy Circle
+  useEffect(() => {
+    const layer = userLocLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    const loc = props.userLocation;
+    if (!loc) return;
+
+    if (Number.isFinite(loc.accuracy) && loc.accuracy > 0) {
+      L.circle([loc.lat, loc.lng], {
+        radius: Math.max(loc.accuracy, 15),
+        color: '#2563eb',
+        weight: 1.5,
+        opacity: 0.45,
+        fillColor: '#3b82f6',
+        fillOpacity: 0.12,
+        interactive: false,
+      }).addTo(layer);
+    }
+
+    const marker = L.marker([loc.lat, loc.lng], {
+      icon: L.divIcon({
+        className: '',
+        html: '<div class="user-loc-pin"></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+        popupAnchor: [0, -12],
+      }),
+      zIndexOffset: 1150,
+      title: '現在地',
+    });
+    marker.bindPopup(() => buildUserLocationPopup(loc), { maxWidth: 310, closeButton: false });
+    marker.addTo(layer);
+  }, [props.userLocation]);
 
   useImperativeHandle(ref, () => ({
     flyTo: (lat, lng, zoom = 14) => {

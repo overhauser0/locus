@@ -36,7 +36,7 @@ export const registerReadTools = (server: McpServer) => {
 
   server.tool(
     'list_classrooms',
-    '登録されている当社教室（教室・候補・閉店）の一覧を取得します。',
+    '登録されている当社教室（教室・候補・閉校）の一覧を取得します。',
     {},
     async () => {
       const classrooms = await classroomRepo.listClassrooms();

@@ -29,11 +29,11 @@ CREATE INDEX IF NOT EXISTS idx_schools_geom ON schools USING GIST (geom);
 CREATE INDEX IF NOT EXISTS idx_schools_pref_type ON schools (pref_code, school_type, owner_type);
 CREATE INDEX IF NOT EXISTS idx_schools_name ON schools (name);
 
--- 2. 当社教室（教室 / 候補 / 閉店）
+-- 2. 当社教室（教室 / 候補 / 閉校）
 CREATE TABLE IF NOT EXISTS classrooms (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT '教室' CHECK (status IN ('教室', '候補', '閉店')),
+    status TEXT NOT NULL DEFAULT '教室' CHECK (status IN ('教室', '候補', '閉校')),
     address TEXT NOT NULL DEFAULT '',
     memo TEXT NOT NULL DEFAULT '',
     lat DOUBLE PRECISION NOT NULL,

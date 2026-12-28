@@ -1,6 +1,6 @@
 export type SchoolType = 'es' | 'js' | 'hs' | 'cs' | 'ss';
 export type OwnerType = 'pub' | 'prv' | 'nat';
-export type ClassroomStatus = '教室' | '候補' | '閉店';
+export type ClassroomStatus = '教室' | '候補' | '閉校';
 export type CompetitorStyle = '個別' | '集団' | '映像' | '併用' | '不明';
 export type CompetitorStatus = 'ai_draft' | 'active' | 'closed' | 'rejected';
 export type AiJobStatus = 'queued' | 'running' | 'completed' | 'failed';
@@ -137,7 +137,7 @@ export const OWNER_LABELS: Record<OwnerType, string> = {
 
 export const normalizeClassroomStatus = (raw: unknown): ClassroomStatus => {
   const s = String(raw ?? '').trim();
-  if (/閉|撤退|廃止|終了|close/i.test(s)) return '閉店';
+  if (/閉|撤退|廃止|終了|close/i.test(s)) return '閉校';
   if (/候補|検討|予定|計画|新規|仮|candidate/i.test(s)) return '候補';
   return '教室';
 };
