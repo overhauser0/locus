@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'locus-v1';
+const CACHE_VERSION = 'locus-v2';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const API_CACHE = `${CACHE_VERSION}-api`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
@@ -81,6 +81,10 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  const isLocalDev =
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1' ||
+    url.hostname === '[::1]';
 
   // 1. Never cache auth or AI research endpoints
   if (
@@ -107,9 +111,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. Next.js static assets & PWA icons
+  // 4. Next.js static assets & PWA icons (skip static JS/CSS caching on localhost dev servers)
   if (url.origin === self.location.origin) {
-    if (url.pathname.startsWith('/_next/static/')) {
+    if (
+      !isLocalDev &&
+      url.pathname.startsWith('/_next/static/') &&
+      !url.pathname.startsWith('/_next/static/development/')
+    ) {
       event.respondWith(cacheFirst(request, STATIC_CACHE));
       return;
     }
