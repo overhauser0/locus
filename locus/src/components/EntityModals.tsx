@@ -17,6 +17,7 @@ import {
 } from '@locus/shared';
 import { locusApi } from '@/lib/api';
 import { requestCurrentPosition } from '@/lib/geolocation';
+import { hasFormChanges, useBackdropCloseGuard } from '@/lib/modal-dirty';
 
 /* ==================== Classroom Add/Edit Modal ==================== */
 export function ClassroomModal({
@@ -38,20 +39,47 @@ export function ClassroomModal({
   const [lat, setLat] = useState('');
   const [lng, setLng] = useState('');
   const [memo, setMemo] = useState('');
+  const [baseline, setBaseline] = useState({
+    name: '',
+    status: '教室' as ClassroomStatus,
+    address: '',
+    lat: '',
+    lng: '',
+    memo: '',
+  });
   const [geoMsg, setGeoMsg] = useState('');
   const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setName(editing?.name || '');
-    setStatus(editing?.status || preset?.status || '教室');
-    setAddress(editing?.address || '');
-    setLat(editing ? String(editing.lat) : preset?.lat ? preset.lat.toFixed(5) : '');
-    setLng(editing ? String(editing.lng) : preset?.lng ? preset.lng.toFixed(5) : '');
-    setMemo(editing?.memo || '');
+    const initial = {
+      name: editing?.name || '',
+      status: editing?.status || preset?.status || ('教室' as ClassroomStatus),
+      address: editing?.address || '',
+      lat: editing ? String(editing.lat) : preset?.lat ? preset.lat.toFixed(5) : '',
+      lng: editing ? String(editing.lng) : preset?.lng ? preset.lng.toFixed(5) : '',
+      memo: editing?.memo || '',
+    };
+    setName(initial.name);
+    setStatus(initial.status);
+    setAddress(initial.address);
+    setLat(initial.lat);
+    setLng(initial.lng);
+    setMemo(initial.memo);
+    setBaseline(initial);
     setGeoMsg('');
   }, [open, editing, preset]);
+
+  const hasUnsavedEdits = hasFormChanges(baseline, {
+    name,
+    status,
+    address,
+    lat,
+    lng,
+    memo,
+  });
+  const backdropProps = useBackdropCloseGuard(hasUnsavedEdits || saving || locating, onClose);
 
   if (!open) return null;
 
@@ -122,13 +150,20 @@ export function ClassroomModal({
   return (
     <div
       className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      {...backdropProps}
     >
       <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-          <h2 className="text-sm font-extrabold text-slate-900">
-            {editing ? '教室情報を編集' : '教室を登録'}
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-extrabold text-slate-900">
+              {editing ? '教室情報を編集' : '教室を登録'}
+            </h2>
+            {hasUnsavedEdits && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                未保存
+              </span>
+            )}
+          </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100">
             <X className="h-4 w-4" />
           </button>
@@ -257,23 +292,59 @@ export function CompetitorModal({
   const [lat, setLat] = useState('');
   const [lng, setLng] = useState('');
   const [memo, setMemo] = useState('');
+  const [baseline, setBaseline] = useState({
+    name: '',
+    brand: '',
+    style: '個別' as CompetitorStyle,
+    status: 'active' as CompetitorStatus,
+    address: '',
+    websiteUrl: '',
+    lat: '',
+    lng: '',
+    memo: '',
+  });
   const [geoMsg, setGeoMsg] = useState('');
   const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setName(editing?.name || '');
-    setBrand(editing?.brand || '');
-    setStyle(editing?.style || '個別');
-    setStatus(editing?.status || 'active');
-    setAddress(editing?.address || '');
-    setWebsiteUrl(editing?.website_url || '');
-    setLat(editing ? String(editing.lat) : '');
-    setLng(editing ? String(editing.lng) : '');
-    setMemo(editing?.memo || '');
+    const initial = {
+      name: editing?.name || '',
+      brand: editing?.brand || '',
+      style: editing?.style || ('個別' as CompetitorStyle),
+      status: editing?.status || ('active' as CompetitorStatus),
+      address: editing?.address || '',
+      websiteUrl: editing?.website_url || '',
+      lat: editing ? String(editing.lat) : '',
+      lng: editing ? String(editing.lng) : '',
+      memo: editing?.memo || '',
+    };
+    setName(initial.name);
+    setBrand(initial.brand);
+    setStyle(initial.style);
+    setStatus(initial.status);
+    setAddress(initial.address);
+    setWebsiteUrl(initial.websiteUrl);
+    setLat(initial.lat);
+    setLng(initial.lng);
+    setMemo(initial.memo);
+    setBaseline(initial);
     setGeoMsg('');
   }, [open, editing]);
+
+  const hasUnsavedEdits = hasFormChanges(baseline, {
+    name,
+    brand,
+    style,
+    status,
+    address,
+    websiteUrl,
+    lat,
+    lng,
+    memo,
+  });
+  const backdropProps = useBackdropCloseGuard(hasUnsavedEdits || saving || locating, onClose);
 
   if (!open) return null;
 
@@ -341,13 +412,20 @@ export function CompetitorModal({
   return (
     <div
       className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      {...backdropProps}
     >
       <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-          <h2 className="text-sm font-extrabold text-slate-900">
-            {editing ? '他塾情報を編集' : '他塾（競合）を登録'}
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-extrabold text-slate-900">
+              {editing ? '他塾情報を編集' : '他塾（競合）を登録'}
+            </h2>
+            {hasUnsavedEdits && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                未保存
+              </span>
+            )}
+          </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100">
             <X className="h-4 w-4" />
           </button>
@@ -524,20 +602,41 @@ export function SchoolNoteModal({
   const [studentYear, setStudentYear] = useState('');
   const [studentsText, setStudentsText] = useState('');
   const [memo, setMemo] = useState('');
+  const [baseline, setBaseline] = useState({
+    gaccomUrl: '',
+    studentCount: '',
+    studentYear: '',
+    memo: '',
+  });
   const [saving, setSaving] = useState(false);
   const [researching, setResearching] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     if (!school) return;
-    setGaccomUrl(school.gaccom_url || '');
     const eff = getEffectiveStudentCount(school);
-    setStudentCount(eff !== null ? String(eff) : '');
-    setStudentYear(school.student_count_year ? String(school.student_count_year) : '');
+    const initial = {
+      gaccomUrl: school.gaccom_url || '',
+      studentCount: eff !== null ? String(eff) : '',
+      studentYear: school.student_count_year ? String(school.student_count_year) : '',
+      memo: school.memo || '',
+    };
+    setGaccomUrl(initial.gaccomUrl);
+    setStudentCount(initial.studentCount);
+    setStudentYear(initial.studentYear);
     setStudentsText(school.students_text || '');
-    setMemo(school.memo || '');
+    setMemo(initial.memo);
+    setBaseline(initial);
     setFeedback(null);
   }, [school]);
+
+  const hasUnsavedEdits = hasFormChanges(baseline, {
+    gaccomUrl,
+    studentCount,
+    studentYear,
+    memo,
+  });
+  const backdropProps = useBackdropCloseGuard(hasUnsavedEdits || saving || researching, onClose);
 
   if (!school) return null;
 
@@ -547,11 +646,21 @@ export function SchoolNoteModal({
     try {
       const res = await locusApi.researchSchoolStudents(school.id);
       const updated = res.school;
-      setGaccomUrl(updated.gaccom_url || '');
+      const nextUrl = updated.gaccom_url || '';
       const eff = getEffectiveStudentCount(updated);
-      setStudentCount(eff !== null ? String(eff) : '');
-      setStudentYear(updated.student_count_year ? String(updated.student_count_year) : '');
+      const nextCount = eff !== null ? String(eff) : '';
+      const nextYear = updated.student_count_year ? String(updated.student_count_year) : '';
+      setGaccomUrl(nextUrl);
+      setStudentCount(nextCount);
+      setStudentYear(nextYear);
       setStudentsText(updated.students_text || '');
+      // AI research already persisted these fields; keep any unsaved memo edit protected
+      setBaseline((prev) => ({
+        ...prev,
+        gaccomUrl: nextUrl,
+        studentCount: nextCount,
+        studentYear: nextYear,
+      }));
       onSaved(updated);
       setFeedback({ type: res.found ? 'info' : 'error', text: res.message });
     } catch (err) {
@@ -614,11 +723,18 @@ export function SchoolNoteModal({
   return (
     <div
       className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      {...backdropProps}
     >
       <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-          <h2 className="text-sm font-extrabold text-slate-900">学校生徒数・メモ・ガッコムURL</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-extrabold text-slate-900">学校生徒数・メモ・ガッコムURL</h2>
+            {hasUnsavedEdits && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                未保存
+              </span>
+            )}
+          </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100">
             <X className="h-4 w-4" />
           </button>

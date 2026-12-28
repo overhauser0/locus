@@ -11,6 +11,7 @@ import {
   type OwnerType,
 } from '@locus/shared';
 import { locusApi } from '@/lib/api';
+import { useBackdropCloseGuard } from '@/lib/modal-dirty';
 
 interface CompareModalProps {
   open: boolean;
@@ -75,6 +76,8 @@ export default function CompareModal({
       return (na - nb) * mul;
     });
   }, [rows, statusFilter, sort]);
+
+  const backdropProps = useBackdropCloseGuard(false, onClose);
 
   if (!open) return null;
 
@@ -164,9 +167,7 @@ export default function CompareModal({
   return (
     <div
       className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropProps}
     >
       <div className="flex max-h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">

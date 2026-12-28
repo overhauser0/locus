@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Check, Loader2, Sparkles, X, XCircle } from 'lucide-react';
 import { formatDistance, type AiResearchJob, type Classroom, type Competitor } from '@locus/shared';
 import { locusApi } from '@/lib/api';
+import { hasFormChanges, useBackdropCloseGuard } from '@/lib/modal-dirty';
 
 interface AiResearchModalProps {
   open: boolean;
@@ -31,22 +32,41 @@ export default function AiResearchModal({
   const [areaLabel, setAreaLabel] = useState('');
   const [radiusMeters, setRadiusMeters] = useState(defaultRadius);
   const [promptExtra, setPromptExtra] = useState('');
+  const [baseline, setBaseline] = useState({
+    targetMode: 'classroom' as 'center' | 'classroom',
+    selectedClsId: '',
+    areaLabel: '',
+    radiusMeters: defaultRadius,
+    promptExtra: '',
+  });
   const [jobs, setJobs] = useState<AiResearchJob[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
+    const initialClsId = selectedClsId || classrooms[0]?.id || '';
+    const initialLabel =
+      !selectedClsId && classrooms.length > 0 ? classrooms[0].name : areaLabel;
     setRadiusMeters(defaultRadius);
     if (classrooms.length > 0 && !selectedClsId) {
-      setSelectedClsId(classrooms[0].id);
-      setAreaLabel(classrooms[0].name);
+      setSelectedClsId(initialClsId);
+      setAreaLabel(initialLabel);
     }
+    setBaseline({
+      targetMode,
+      selectedClsId: initialClsId,
+      areaLabel: initialLabel,
+      radiusMeters: defaultRadius,
+      promptExtra,
+    });
     locusApi
       .getAiJobs()
       .then((res) => setJobs(res.jobs))
       .catch(() => {});
-  }, [open, classrooms, defaultRadius, selectedClsId]);
+    // Only reset baseline snapshot when modal opens or default inputs change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, classrooms, defaultRadius]);
 
   // Poll running jobs every 2.5s
   useEffect(() => {
@@ -68,6 +88,15 @@ export default function AiResearchModal({
     }, 2500);
     return () => clearInterval(timer);
   }, [open, jobs, onRefreshData]);
+
+  const hasUnsavedEdits = hasFormChanges(baseline, {
+    targetMode,
+    selectedClsId,
+    areaLabel,
+    radiusMeters,
+    promptExtra,
+  });
+  const backdropProps = useBackdropCloseGuard(hasUnsavedEdits || submitting, onClose);
 
   if (!open) return null;
 
@@ -98,6 +127,13 @@ export default function AiResearchModal({
         prompt_extra: promptExtra.trim(),
       });
       setJobs((prev) => [job, ...prev]);
+      setBaseline({
+        targetMode,
+        selectedClsId,
+        areaLabel,
+        radiusMeters,
+        promptExtra,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'AI調査の開始に失敗しました');
     } finally {
@@ -118,9 +154,7 @@ export default function AiResearchModal({
   return (
     <div
       className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropProps}
     >
       <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
@@ -129,6 +163,11 @@ export default function AiResearchModal({
             <h2 className="text-base font-extrabold text-slate-900">
               AI他塾エリア調査 ＆ 承認待ちレビュー
             </h2>
+            {hasUnsavedEdits && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                編集中
+              </span>
+            )}
           </div>
           <button
             type="button"
