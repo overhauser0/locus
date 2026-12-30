@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
+  Check,
   ChevronDown,
   ChevronLeft,
   CircleDot,
@@ -12,7 +13,9 @@ import {
   MapPin,
   Maximize2,
   Menu,
+  Move,
   Plus,
+  RotateCcw,
   Search,
   Share2,
   Sparkles,
@@ -46,6 +49,14 @@ import {
   saveStoredFilters,
 } from '@/lib/filter-storage';
 import { requestCurrentPosition, type UserLocation } from '@/lib/geolocation';
+import {
+  createRelocateTarget,
+  hasRelocated,
+  moveRelocateTarget,
+  relocationDistanceMeters,
+  resetRelocateTarget,
+  type RelocatePinTarget,
+} from '@/lib/relocate-pin';
 import type { MapCanvasHandle } from './MapCanvas';
 import CompareModal, { type TableModalTab } from './CompareModal';
 import AiResearchModal from './AiResearchModal';
@@ -98,6 +109,8 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
   );
   const [simMode, setSimMode] = useState(false);
   const [simPoint, setSimPoint] = useState<{ lat: number; lng: number } | null>(null);
+  const [relocateTarget, setRelocateTarget] = useState<RelocatePinTarget | null>(null);
+  const [relocateSaving, setRelocateSaving] = useState(false);
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
   const [locating, setLocating] = useState(false);
   const [viewportLimit, setViewportLimit] = useState({ limited: false, totalInView: 0 });
@@ -431,6 +444,101 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
     });
   };
 
+  useEffect(() => {
+    if (!relocateTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !relocateSaving) {
+        setRelocateTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [relocateTarget, relocateSaving]);
+
+  const handleStartRelocateClassroom = useCallback(
+    (id: string) => {
+      const c = classrooms.find((x) => x.id === id);
+      if (!c) return;
+      setSimMode(false);
+      setQuickUrlSchool(null);
+      closeSidebarOnMobile();
+      setRelocateTarget(
+        createRelocateTarget({
+          kind: 'classroom',
+          id: c.id,
+          name: c.name,
+          lat: c.lat,
+          lng: c.lng,
+        }),
+      );
+      mapRef.current?.zoomForRelocate(c.lat, c.lng);
+    },
+    [classrooms, closeSidebarOnMobile],
+  );
+
+  const handleStartRelocateCompetitor = useCallback(
+    (id: string) => {
+      const comp = competitors.find((x) => x.id === id);
+      if (!comp) return;
+      setSimMode(false);
+      setQuickUrlSchool(null);
+      closeSidebarOnMobile();
+      setRelocateTarget(
+        createRelocateTarget({
+          kind: 'competitor',
+          id: comp.id,
+          name: comp.name,
+          lat: comp.lat,
+          lng: comp.lng,
+        }),
+      );
+      mapRef.current?.zoomForRelocate(comp.lat, comp.lng);
+    },
+    [competitors, closeSidebarOnMobile],
+  );
+
+  const handleRelocateMove = useCallback((lat: number, lng: number) => {
+    setRelocateTarget((prev) => (prev ? moveRelocateTarget(prev, lat, lng) : null));
+  }, []);
+
+  const handleSaveRelocate = useCallback(async () => {
+    if (!relocateTarget || !hasRelocated(relocateTarget) || relocateSaving) return;
+    setRelocateSaving(true);
+    try {
+      if (relocateTarget.kind === 'classroom') {
+        const res = await locusApi.updateClassroom(relocateTarget.id, {
+          lat: relocateTarget.lat,
+          lng: relocateTarget.lng,
+        });
+        setClassrooms((prev) =>
+          prev.map((c) => (c.id === res.classroom.id ? res.classroom : c)),
+        );
+        setDrawerTarget((prev) =>
+          prev && !prev.isSim && prev.title === res.classroom.name
+            ? { ...prev, lat: res.classroom.lat, lng: res.classroom.lng }
+            : prev,
+        );
+      } else {
+        const res = await locusApi.updateCompetitor(relocateTarget.id, {
+          lat: relocateTarget.lat,
+          lng: relocateTarget.lng,
+        });
+        setCompetitors((prev) =>
+          prev.map((c) => (c.id === res.competitor.id ? res.competitor : c)),
+        );
+      }
+      const savedName = relocateTarget.name;
+      setRelocateTarget(null);
+      showToast(`「${savedName}」の位置を保存しました`);
+    } catch (err) {
+      showToast(
+        `位置の保存に失敗しました: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      setRelocateSaving(false);
+    }
+  }, [relocateTarget, relocateSaving, showToast]);
+
   return (
     <div className="fixed inset-0 overflow-hidden bg-slate-100">
       <MapCanvas
@@ -448,6 +556,7 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
         circleTargets={circleTargets}
         simMode={simMode}
         simPoint={simPoint}
+        relocateTarget={relocateTarget}
         userLocation={userLocation}
         researchingSchoolIds={researchingSchoolIds}
         onMapClickForSim={(lat, lng) => {
@@ -461,6 +570,9 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
             isSim: true,
           });
         }}
+        onStartRelocateClassroom={handleStartRelocateClassroom}
+        onStartRelocateCompetitor={handleStartRelocateCompetitor}
+        onRelocateMove={handleRelocateMove}
         onViewportLimitChange={setViewportLimit}
         onEditClassroom={(id) => {
           const found = classrooms.find((c) => c.id === id) || null;
@@ -547,7 +659,13 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
         <div className="no-scrollbar pointer-events-auto flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto py-0.5 pr-1 sm:gap-2">
           <button
             type="button"
-            onClick={() => setSimMode((v) => !v)}
+            onClick={() => {
+              setSimMode((v) => {
+                const next = !v;
+                if (next) setRelocateTarget(null);
+                return next;
+              });
+            }}
             className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-2 text-xs font-bold shadow-lg backdrop-blur-md transition sm:px-3.5 ${
               simMode
                 ? 'border-green-700 bg-green-600 text-white'
@@ -1615,6 +1733,90 @@ export default function LocusApp({ onLogout }: { onLogout: () => void }) {
           )}
         </aside>
       )}
+
+      {/* Pin Relocation Control Bar */}
+      {relocateTarget && (() => {
+        const moved = hasRelocated(relocateTarget);
+        const movedMeters = moved ? relocationDistanceMeters(relocateTarget) : 0;
+        const isClassroom = relocateTarget.kind === 'classroom';
+        return (
+          <div className="fixed bottom-[calc(14px+env(safe-area-inset-bottom,0px))] left-1/2 z-[1500] w-[540px] max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-2xl border border-amber-300/90 bg-white/95 p-3 shadow-2xl backdrop-blur-xl">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white ${
+                    isClassroom ? 'bg-amber-500' : 'bg-purple-600'
+                  }`}
+                >
+                  <Move className="h-2.5 w-2.5" />
+                  {isClassroom ? '教室' : '他塾'}
+                </span>
+                <strong className="truncate text-xs font-extrabold text-slate-900 sm:text-[13px]">
+                  {relocateTarget.name}
+                </strong>
+                <span className="shrink-0 text-[11px] font-bold text-amber-700">
+                  位置修正中
+                </span>
+              </div>
+              <span className="hidden shrink-0 text-[11px] font-medium text-slate-500 sm:inline">
+                ドラッグ または 地図クリックで移動
+              </span>
+            </div>
+
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-slate-600">
+              <span className="sm:hidden text-slate-500">ドラッグ または タップで移動</span>
+              <div className="flex items-center gap-2 font-mono text-[11px] text-slate-700">
+                <span>
+                  {relocateTarget.lat.toFixed(5)}, {relocateTarget.lng.toFixed(5)}
+                </span>
+                {moved && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 font-sans text-[10.5px] font-extrabold text-amber-800">
+                    移動 {formatDistanceExact(movedMeters)}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-2.5 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={!moved || relocateSaving}
+                onClick={() =>
+                  setRelocateTarget((prev) => (prev ? resetRelocateTarget(prev) : null))
+                }
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                元に戻す
+              </button>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={relocateSaving}
+                  onClick={() => setRelocateTarget(null)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="button"
+                  disabled={!moved || relocateSaving}
+                  onClick={() => void handleSaveRelocate()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                >
+                  {relocateSaving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                  {relocateSaving ? '保存中...' : '位置を保存'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Quick Gaccom URL Registration Bar */}
       {quickUrlSchool && (
