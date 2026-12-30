@@ -184,7 +184,10 @@ html, body {
 .popup-icon-btn.edit-btn:hover { color: #2563eb !important; background: #eff6ff; border-color: rgba(37, 99, 235, 0.45); }
 .popup-icon-btn.close-btn:hover { color: #dc2626 !important; background: #fef2f2; border-color: rgba(220, 38, 38, 0.4); }
 
-/* Pin Relocation Mode */
+/* Pin Relocation & Simulation Mode */
+.map-crosshair .leaflet-container {
+  cursor: crosshair !important;
+}
 .map-relocating .leaflet-marker-icon:not(.relocate-active-marker) {
   pointer-events: none !important;
 }

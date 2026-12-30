@@ -1057,15 +1057,16 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
 
   return (
     <div
-      ref={containerRef}
       className={`absolute inset-0 z-0 h-full w-full ${
         props.relocateTarget
-          ? 'map-relocating cursor-crosshair'
+          ? 'map-relocating map-crosshair'
           : props.simMode
-            ? 'cursor-crosshair'
+            ? 'map-crosshair'
             : ''
       }`}
-    />
+    >
+      <div ref={containerRef} className="h-full w-full" />
+    </div>
   );
 });
 
